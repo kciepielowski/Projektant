@@ -1,0 +1,473 @@
+package projektant;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.EventQueue;
+import java.awt.FlowLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.ResourceBundle;
+
+import javax.swing.BorderFactory;
+import javax.swing.ImageIcon;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JLayeredPane;
+import javax.swing.JMenu;
+import javax.swing.JMenuBar;
+import javax.swing.JMenuItem;
+import javax.swing.JScrollPane;
+import javax.swing.JViewport;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.ScrollPaneLayout;
+
+import projektant.component.Barcode;
+import projektant.component.GraphicComponent;
+import projektant.component.RotatedLabel;
+import projektant.component.ShapeComponent;
+import projektant.component.helpers.ComponentsInterface;
+import projektant.enums.BandType;
+import projektant.enums.MouseMode;
+import projektant.listeners.KeyCheck;
+import projektant.listeners.MouseCheck;
+import projektant.services.AppProperties;
+import projektant.services.FilesService;
+import projektant.windows.ComponentsListWindow;
+import projektant.windows.PageSettingsWindow;
+import projektant.windows.ParametersWindow;
+import projektant.windows.PreviewWindow;
+import projektant.windows.PropertiesEditorWindow;
+
+public class PMainWindow extends JFrame {
+	private static final long serialVersionUID = 1L;
+	// private JFrame windowFrame;
+	public static JScrollPane scrollPanel;
+	static MouseCheck mouseActionCheck;
+	private static JMenuBar menuBar;
+	protected static JLayeredPane propertiesPanel;
+	public static void addBand(int height) {
+		addBand(height, -1, BandType.NORMAL.name());
+	}
+	public static void addBand(int height, String type) {
+		addBand(height, -1, type);
+	}
+	public static void addBand(int height, int index) {
+		addBand(height, index, BandType.NORMAL.name());
+	}
+	public static void addBand(int height, int index, String type) {
+		int bandY = 0;
+		if (index == -1) {
+			for (Band b : Globals.bandList) {
+				bandY += b.getHeight();
+			}
+		}
+		else {
+			int CurIndex = 0;
+			for (Band b : Globals.bandList) {
+				if (CurIndex++ < index) {
+					bandY += b.getHeight();
+				}else {
+					b.setY(b.getY()+height);
+					for (ComponentsInterface l : b.componentsList) {
+						l.setY(l.getY()+height);
+					}
+				}
+			}
+		}
+		for (ComponentsInterface l : Globals.componentList) {
+			if (l.getBand() == null) {
+				l.setY(l.getY()+height);
+			}
+		}
+		Globals.bandPointer = new Band();
+		Globals.bandPointer.setBackground(Color.white);
+		Globals.bandPointer.setBorder(Globals.borderDefault);
+		Globals.bandPointer.setLayout(null);
+		Globals.bandPointer.setBackground(Color.WHITE);
+		if (index == -1) Globals.bandList.add(Globals.bandPointer);
+		else Globals.bandList.add(index, Globals.bandPointer);
+		Globals.content.add(Globals.bandPointer, 0);
+		Globals.bandPointer.setBounds(0, bandY, Globals.page.getWidth(), height);
+		Globals.bandPointer.setBandTypeXML(type);
+		Globals.setPages(false);
+	}
+	public static void addBandAfter(int height, Band b) {
+		addBand(height, Globals.bandList.indexOf(b)+1);
+	}
+	public static void addBandBefore(int height, Band b) {
+		addBand(height, Globals.bandList.indexOf(b));
+	};
+
+	public static void addComponent(int rot, int sx, int sy, int w, int h, Class<?> c) {
+		@SuppressWarnings("rawtypes")
+		Class[] parameterTypes = { int.class, int.class, int.class, int.class, int.class };
+		try {
+			Globals.componentPointer = (ComponentsInterface) c.getConstructor(parameterTypes).newInstance(rot, sx, sy, w, h);
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
+		Globals.componentList.add(Globals.componentPointer);
+		Globals.content.add((Component) Globals.componentPointer);
+		Globals.content.setComponentZOrder((Component) Globals.componentPointer, 0);
+		Globals.componentPointer.setBorder(Globals.borderDefault);
+		Globals.content.repaint();
+		for (Band b : Globals.bandList) {
+			int bY = b.getY();
+			int bY2 = bY + b.getHeight();
+			if(sy >= bY  && sy <= bY2) {
+				b.add(Globals.componentPointer);
+				Globals.componentPointer.setBand(b);
+				break;
+			}
+		}
+	}
+	/**
+	 * Launch the application.
+	 */
+	public static void main(String[] args) {
+		EventQueue.invokeLater(new Runnable() {
+			public void run() {
+				try {
+					Globals.mainWindow = new PMainWindow(); // konstruktor
+					Globals.mainWindow.windowInitialize();
+					Globals.mainWindow.addListeners();
+				} catch (Exception e) {
+					e.printStackTrace();
+				}
+			}
+		});
+	}
+
+	protected JLayeredPane menu, upperMenu;
+	/**
+	 * Create the application.
+	 */
+	public PMainWindow() {
+		Globals.selectionList = new ArrayList<ComponentsInterface>();
+		menu = new JLayeredPane();
+		propertiesPanel = new JLayeredPane();
+		Globals.content = new ExtPanel();
+		Globals.page = new ExtPanel();
+		scrollPanel = new JScrollPane();
+		AppProperties.readProperties();
+		String lang = AppProperties.properties.getProperty("LANG");
+		if(lang != null) {
+			switch(lang.toUpperCase()) {
+			case "PL":
+				Globals.lang = new Locale("pl", "PL");
+				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+				Locale.setDefault(Locale.forLanguageTag("PL"));
+				JFileChooser.setDefaultLocale(new Locale("Polish", "Poland"));
+				break;
+			case "EN":
+			default:
+				Globals.lang = new Locale("en", "EN");
+				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+				Locale.setDefault(Locale.ENGLISH);
+				JFileChooser.setDefaultLocale(Locale.ENGLISH);
+				break;
+			}
+		}
+		createMenuBar();
+		setFocusable(true);
+		Globals.content.setFocusable(true);
+		Globals.content.isZoomed = true;
+		requestFocusInWindow();
+	}
+	private void addListeners() {
+		addKeyListener(new KeyCheck());
+		mouseActionCheck = new MouseCheck();
+		Globals.content.addMouseListener(mouseActionCheck);
+		Globals.content.addMouseMotionListener(mouseActionCheck);
+		Globals.content.addMouseWheelListener(mouseActionCheck);
+	}
+	private void addMenuButton(String icon, String tooltip, MouseMode mode, Class<?> componentClass) {
+		JButton tmpButton;
+		tmpButton = new JButton("");
+		ImageIcon iconPointer = new ImageIcon(PMainWindow.class.getResource(icon));
+		tmpButton.setIcon(iconPointer);
+		tmpButton.setBorder(Globals.borderSelected);
+		tmpButton.setContentAreaFilled(false);
+		tmpButton.setToolTipText(tooltip);
+		tmpButton.addActionListener(new ActionListener() {
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				for (Component c : menu.getComponents()) {
+					if (c instanceof JButton) {
+						((JButton) c).setBorder(null);
+					}
+				}
+				((JButton) e.getSource()).setBorder(Globals.borderSelected);
+				MouseCheck.mouseMode = mode;
+				MouseCheck.selectedComponentMode = componentClass;
+				requestFocusInWindow();
+			}
+		});
+		menu.add(tmpButton);
+	}
+	private void createMenu() {
+		menu.setBounds(0, 0, 40, getHeight());
+		menu.setPreferredSize(new Dimension(40, getHeight()));
+		menu.setBorder(BorderFactory.createRaisedBevelBorder());
+		menu.setLayout(new FlowLayout());
+		add(menu, BorderLayout.WEST);
+		((FlowLayout) menu.getLayout()).setVgap(5);
+		addMenuButton("/move.png", "Move", MouseMode.MOVE, null);
+		addMenuButton("/resize.png", "Resize", MouseMode.RESIZE, null);
+		addMenuButton("/label.png", "Label", MouseMode.COMPONENT, RotatedLabel.class);
+		addMenuButton("/shape.png", "Shape", MouseMode.COMPONENT, ShapeComponent.class);
+		addMenuButton("/barcode.png", "Barcode", MouseMode.COMPONENT, Barcode.class);
+		addMenuButton("/graphics.png", "Graphics", MouseMode.COMPONENT, GraphicComponent.class);
+	}
+	private void createMenuBar() {
+		if (menuBar != null) {
+			requestFocusInWindow();
+			menuBar.setEnabled(false);
+			try {
+				Thread.sleep(100);
+			} catch (InterruptedException e1) {
+				e1.printStackTrace();
+			}
+			menuBar.removeAll();
+			menuBar.setEnabled(false);
+		} else
+			menuBar = new JMenuBar();
+		JMenu jMenu = new JMenu(Globals.trans.getString("FILE"));
+		JMenuItem menuItem = new JMenuItem(Globals.trans.getString("OPEN"));
+		menuItem.addActionListener(e -> {
+			FilesService.OpenReport();
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("SAVE"));
+		menuItem.addActionListener(e -> {
+			FilesService.SaveReport();
+		});
+		jMenu.add(menuItem);
+		jMenu.add(new JMenuItem("--"));
+		menuItem = new JMenuItem(Globals.trans.getString("EXIT"));
+		menuItem.addActionListener(e -> {
+			System.exit(0);
+		});
+		jMenu.add(menuItem);
+		menuBar.add(jMenu);
+
+		jMenu = new JMenu(Globals.trans.getString("SETTINGS"));
+		menuItem = new JMenuItem(Globals.trans.getString("CONNECTION_SETTINGS"));
+		menuItem.addActionListener(e -> {
+			new PropertiesEditorWindow();
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("PAGE_SETTINGS"));
+		menuItem.addActionListener(e -> {
+			new PageSettingsWindow();
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("PARAMETERS"));
+		menuItem.addActionListener(e -> {
+			new ParametersWindow();
+		});
+		jMenu.add(menuItem);
+		menuBar.add(jMenu);
+
+		jMenu = new JMenu(Globals.trans.getString("VIEW"));
+		menuItem = new JMenuItem(Globals.trans.getString("TOGGLE_FULLSCREEN"));
+		menuItem.addActionListener(e -> {
+			toggleFullscreen();
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("ZOOM_IN"));
+		menuItem.addActionListener(e -> {
+			Globals.zoomLevel += 0.15;
+			int w = (int)(Globals.page.getWidth()*Globals.zoomLevel);
+			int h = (int)(Globals.page.getHeight()*Globals.zoomLevel);
+			Globals.content.setSize(w, h);
+			Globals.content.setPreferredSize(Globals.content.getSize());
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("ZOOM_OUT"));
+		menuItem.addActionListener(e -> {
+			Globals.zoomLevel -= 0.15;
+			if (Globals.zoomLevel <= 0.30)
+				Globals.zoomLevel = 0.30;
+			int w = (int)(Globals.page.getWidth()*Globals.zoomLevel);
+			int h = (int)(Globals.page.getHeight()*Globals.zoomLevel);
+			Globals.content.setSize(w, h);
+			Globals.content.setPreferredSize(Globals.content.getSize());
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("PREVIEW"));
+		menuItem.addActionListener(e -> {
+			new PreviewWindow();
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("COMPONENT_LIST"));
+		menuItem.addActionListener(e -> {
+			new ComponentsListWindow();
+		});
+		jMenu.add(menuItem);
+		menuBar.add(jMenu);
+		jMenu = new JMenu(Globals.trans.getString("LANGUAGE"));
+		menuItem = new JMenuItem("English");
+		menuItem.addActionListener(e -> {
+			Globals.lang = new Locale("en", "EN");
+			Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+			AppProperties.properties.setProperty("LANG", "EN");
+			AppProperties.saveProperties();
+			Locale.setDefault(Locale.ENGLISH);
+			JFileChooser.setDefaultLocale(Locale.ENGLISH);
+			Globals.pageSizeList = new String [] {"Custom", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
+					,"B0", "B1", "B2", "B3", "B4", "B5"
+					,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
+					,"DL", "Buisness Card 85x55", "Buisness Card 90x50"
+					,"Letter", "F4"};
+			createMenuBar();
+			createUpperMenu();
+			try {
+				PropertiesPanel.setPropertiesPanel();
+			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+				e1.printStackTrace();
+			}
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem("Polski");
+		menuItem.addActionListener(e -> {
+			Globals.lang = new Locale("pl", "PL");
+			Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+			AppProperties.properties.setProperty("LANG", "PL");
+			AppProperties.saveProperties();
+			Locale.setDefault(Locale.forLanguageTag("PL"));
+			JFileChooser.setDefaultLocale(new Locale("Polish", "Poland"));
+			Globals.pageSizeList = new String [] { "Niestandardowe", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
+					,"B0", "B1", "B2", "B3", "B4", "B5"
+					,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
+					,"DL", "Wizytówka 85x55", "Wizytówka 90x50"
+					,"List", "F4"};
+			createMenuBar();
+			createUpperMenu();
+			try {
+				PropertiesPanel.setPropertiesPanel();
+			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+				e1.printStackTrace();
+			}
+		});
+		jMenu.add(menuItem);
+		menuBar.add(jMenu);
+		setJMenuBar(menuBar);
+	}
+	private void createPage() {
+		Globals.page.setBounds(0, 0, 1050, 1485);
+		Globals.page.setPreferredSize(new Dimension(Globals.page.getWidth(), Globals.page.getHeight()));
+		Globals.page.setBorder(Globals.borderDefault);
+		Globals.page.setLayout(null);
+		Globals.page.setOpaque(false);
+		Globals.page.setFocusable(false);
+		Globals.page.drawGrid = true;
+		Globals.page.isPage = true;
+		Globals.content.add(Globals.page);
+		Globals.content.setOpaque(false);
+		Globals.content.setSize(Globals.page.getSize());
+	}
+	private void createPropertiesPanel() {
+		propertiesPanel.setBounds(0, 0, 300, getHeight());
+		propertiesPanel.setPreferredSize(new Dimension(300, getHeight()));
+		propertiesPanel.setBorder(BorderFactory.createRaisedBevelBorder());
+		propertiesPanel.setLayout(new FlowLayout());
+		((FlowLayout) propertiesPanel.getLayout()).setVgap(Globals.VERTIVAL_SPACE_BETWEEN_FIELDS);
+		add(propertiesPanel, BorderLayout.EAST);
+		JLabel panelHeader = new JLabel(Globals.trans.getString("COMPONENT_PROPERTIES"));
+		propertiesPanel.add(panelHeader);;
+		propertiesPanel.setOpaque(true);
+	}
+	private void createScrollPanel() {
+		scrollPanel.setLayout(new ScrollPaneLayout());
+		scrollPanel.setViewportView(Globals.content);
+
+		// set scroll mode to repaint all components,
+		// needed for rotation repaint
+		scrollPanel.getViewport().setScrollMode(JViewport.BLIT_SCROLL_MODE);
+		scrollPanel.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_ALWAYS);
+		scrollPanel.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS);
+		add(scrollPanel);
+	}
+	private void createUpperMenu() {
+		if (upperMenu != null) {
+			((JLabel)upperMenu.getComponent(0)).setText(Globals.trans.getString("UNIT"));
+		} else {
+			upperMenu = new JLayeredPane();
+			upperMenu.setBounds(0, 0, getWidth(), 20);
+			upperMenu.setPreferredSize(new Dimension(getWidth(), 24));
+			upperMenu.setBorder(BorderFactory.createRaisedBevelBorder());
+			upperMenu.setLayout(new FlowLayout());
+			add(upperMenu, BorderLayout.NORTH);
+			FlowLayout layout = (FlowLayout) upperMenu.getLayout();
+			layout.setHgap(5);
+			layout.setVgap(0);
+			layout.setAlignment(FlowLayout.LEFT);
+			JLabel lab = new JLabel(Globals.trans.getString("UNIT"));
+			lab.setSize(40, 20);
+			lab.setPreferredSize(lab.getSize());
+			upperMenu.add(lab);
+			JComboBox<String> jm = new JComboBox<String>();
+			jm.addItem("px");
+			jm.addItem("mm");
+			jm.addItem("cm");
+			jm.setSize(60, 20);
+			jm.setPreferredSize(jm.getSize());
+			upperMenu.add(jm);
+			String unit = AppProperties.properties.getProperty("UNIT");
+			if (unit != null){
+				jm.setSelectedItem(unit);
+			}
+			jm.addActionListener(new ActionListener() {
+				@Override
+				public void actionPerformed(ActionEvent e) {
+					AppProperties.properties.setProperty("UNIT", (String)jm.getSelectedItem());
+					AppProperties.saveProperties();
+					try {
+						PropertiesPanel.setPropertiesPanel();
+					} catch (IllegalAccessException e1) {
+						e1.printStackTrace();
+					} catch (IllegalArgumentException e1) {
+						e1.printStackTrace();
+					} catch (InvocationTargetException e1) {
+						e1.printStackTrace();
+					}
+				}
+			});
+		}
+	}
+	private void createWindow() {
+		setBounds(100, 100, 900, 300);
+		setExtendedState(JFrame.MAXIMIZED_BOTH);
+		setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+		setLayout(new BorderLayout());
+	}
+	public void toggleFullscreen() {
+		setExtendedState(JFrame.MAXIMIZED_BOTH);
+		dispose();
+		if (isUndecorated() == false)
+			setUndecorated(true);
+		else
+			setUndecorated(false);
+		setVisible(true);
+	}
+	private void windowInitialize() {
+		createWindow();
+		createUpperMenu();
+		createMenu();
+		createPropertiesPanel();
+		createScrollPanel();
+		createPage();
+		Globals.activeComponent = null;
+		MouseCheck.mouseMode = MouseMode.MOVE;
+		setVisible(true);
+	}
+}

@@ -1,0 +1,474 @@
+package projektant;
+
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Toolkit;
+import java.awt.datatransfer.Clipboard;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.UnsupportedFlavorException;
+import java.awt.geom.Rectangle2D;
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
+import java.sql.Connection;
+import java.sql.Driver;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Properties;
+import java.util.ResourceBundle;
+
+import javax.swing.BorderFactory;
+import javax.swing.border.Border;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerException;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+
+import projektant.component.helpers.ComponentsInterface;
+import projektant.component.helpers.ZIndexComparator;
+import projektant.enums.Directions;
+import projektant.enums.MouseMode;
+import projektant.listeners.MouseCheck;
+import projektant.services.AppProperties;
+import projektant.services.DataService;
+import projektant.services.PasswordEncryption;
+import projektant.types.DBField;
+
+public class Globals {
+	static final int TEXT_FIELD_HEIGHT = 20;
+	static final int SMALL_TEXT_FIELD_WIDTH = 70;
+	static final int VERTIVAL_SPACE_BETWEEN_FIELDS = 5;
+	/**
+	 * Locale with current language
+	 */
+	public static Locale lang = new Locale("en", "EN");
+	/**
+	 * Zoom level
+	 */
+	public static double zoomLevel = 1;
+	public static double previewZoomLevel = 1;
+	/**
+	 * Resize/Move step
+	 */
+	public static int resizeMoveStep = 1;
+	/**
+	 * Main window pointer
+	 */
+	public static PMainWindow mainWindow;
+	/**
+	 * Selection List
+	 */
+	public static List<ComponentsInterface> selectionList;
+	/**
+	 * System clipboard object
+	 */
+	protected static Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+	/**
+	 * Resource to main translation file for .getString function
+	 */
+
+	public static String[] pageSizeList = {"Custom", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
+			,"B0", "B1", "B2", "B3", "B4", "B5"
+			,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
+			,"DL", "Buisness Card 85x55", "Buisness Card 90x50"
+			,"Letter", "F4"};
+	public static int[][] pageSizeParams = {{-1,-1},
+			{841,1189}, {594,841}, {420,594}, {297,420}, {210,297}, {148,210}, {105,148},
+			{1000,1400}, {680,980}, {480,680}, {340,480}, {240,170}, {85,120},
+			{917,1279}, {648,917}, {458,648}, {324,458}, {229,324}, {164,229}, {114,162},
+			{210,99},{85,55},{90,50},{216,279},{215,330}};
+	public static ResourceBundle trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+	public static Border borderSelected = BorderFactory.createDashedBorder(Color.blue, 5, 5);
+	public static Border borderDefault = BorderFactory.createDashedBorder(Color.lightGray, 1, 3);
+	public static ExtPanel content, page;
+	public static ComponentsInterface componentPointer;
+	public static Band bandPointer, headerBand, footerBand, pageHeaderBand, pageFooterBand;
+	public static List<ComponentsInterface> componentList = new ArrayList<ComponentsInterface>();
+	public static List<Band> bandList = new ArrayList<Band>();
+	public static ComponentsInterface activeComponent;
+	public static Band activeBand;
+	public static Band nextBand;
+	public static Directions lastBorderSet = Directions.NONE;
+	public static PasswordEncryption passwordEncryption = new PasswordEncryption("GlobalPassword123");
+	public static Connection connection;
+	public static DataService data = new DataService();
+	public static void ConnectToDB() {
+		if(connection == null)
+		{
+			boolean isLogin = true;
+			AppProperties.readProperties();
+			/*
+		 org.sqlite.JDBC
+		 - jdbc:sqlite:biblioteka.db
+		 com.mysql.jdbc.Driver
+		 - jdbc:mysql://localhost:3306/myDBName
+		 oracle.jdbc.driver.OracleDriver
+		 - jdbc:oracle:thin:@localhost:1521:xe
+		 com.microsoft.sqlserver.jdbc.SQLServerDriver
+		 - jdbc:sqlserver://localhost:1433;databaseName=myDBName
+		 org.postgresql.Driver
+		 - jdbc:postgresql://localhost:5432/myDBName
+		 sun.jdbc.odbc.JdbcOdbcDrive
+		 - jdbc:odbc:Driver={Driver Name}; DBQ=name
+			 */
+			List<URL> urls = new ArrayList<>();
+			try(DirectoryStream<Path> directoryStream = Files.newDirectoryStream(Paths.get(System.getProperty("user.dir")+"\\drivers"), "*.jar")) {
+				for (Path path : directoryStream) {
+					urls.add(path.toUri().toURL());
+				}
+			} catch (IOException e2) {
+				System.err.println("No JDBC Driver");
+				e2.printStackTrace();
+			}
+			@SuppressWarnings("rawtypes")
+			Class c = null;
+			URLClassLoader urlClassLoader = new URLClassLoader(urls.toArray(new URL[urls.size()]));
+			String oracleJdbcUrl = AppProperties.properties.getProperty("JDBC.URL");
+			try {
+				if(oracleJdbcUrl.startsWith("jdbc:sqlite")){
+					c =	Class.forName("org.sqlite.JDBC", true, urlClassLoader);
+					isLogin = false;
+				}else if(oracleJdbcUrl.startsWith("jdbc:mysql")){
+					c =	Class.forName("com.mysql.jdbc.Driver", true, urlClassLoader);
+				}else if(oracleJdbcUrl.startsWith("jdbc:oracle")){
+					c =	Class.forName("oracle.jdbc.driver.OracleDriver", true, urlClassLoader);
+					try {
+						Class.forName("oracle.i18n.util.LocaleMapper", true, urlClassLoader);
+					} catch (ClassNotFoundException e) {
+						// language drivers, may work without it
+					}
+				}else if(oracleJdbcUrl.startsWith("jdbc:sqlserver")){
+					c =	Class.forName("com.microsoft.sqlserver.jdbc.SQLServerDriver", true, urlClassLoader);
+				}else if(oracleJdbcUrl.startsWith("jdbc:postgresql")){
+					c =	Class.forName("org.postgresql.Driver", true, urlClassLoader);
+				}else if(oracleJdbcUrl.startsWith("jdbc:odbc")){
+					c =	Class.forName("sun.jdbc.odbc.JdbcOdbcDrive", true, urlClassLoader);
+				}else {
+					throw new ClassNotFoundException();
+				}
+			} catch (ClassNotFoundException e) {
+				System.err.println("No JDBC Driver");
+				e.printStackTrace();
+			}
+			if(isLogin) {
+				String username = AppProperties.properties.getProperty("USERNAME");
+				String prop = AppProperties.properties.getProperty("PASSWORD");
+				if(prop != null && !"".equals(prop)){
+					try {
+						String password = Globals.passwordEncryption.decrypt(prop);
+						@SuppressWarnings("unchecked")
+						Driver driver = (Driver) c.getDeclaredConstructor().newInstance();
+						Properties properties = new Properties();
+						properties.setProperty("user", username);
+						properties.setProperty("password", password);
+						connection = driver.connect(oracleJdbcUrl, properties);
+					} catch (GeneralSecurityException | IOException e1) {
+						e1.printStackTrace();
+					} catch (SQLException e) {
+						System.err.format("SQL State: %s\n%s", e.getSQLState(), e.getMessage());
+					} catch (InstantiationException | IllegalAccessException | IllegalArgumentException | InvocationTargetException
+							| NoSuchMethodException| SecurityException e) {
+						e.printStackTrace();
+					}
+				}
+			}else {
+				try {
+					@SuppressWarnings("unchecked")
+					Driver driver = (Driver) c.getDeclaredConstructor().newInstance();
+					Properties properties = new Properties();
+					connection = driver.connect(oracleJdbcUrl, properties);
+				} catch (SQLException e) {
+					System.err.format("SQL State: %s\n%s", e.getSQLState(), e.getMessage());
+				} catch (InstantiationException | IllegalAccessException | IllegalArgumentException | InvocationTargetException
+						| NoSuchMethodException| SecurityException e) {
+					e.printStackTrace();
+				}
+			}
+		}
+	}
+	public static void copySelection() {
+		try {
+			DocumentBuilderFactory docFactory = DocumentBuilderFactory.newInstance();
+			DocumentBuilder docBuilder = docFactory.newDocumentBuilder();
+			Document doc = docBuilder.newDocument();
+			Element root = doc.createElement("COPIED_COMPONENTS");
+			doc.appendChild(root);
+			for (ComponentsInterface c : selectionList) {
+				c.setBorder(borderDefault);
+				Element childElement = c.getAsXMLElement(doc);
+				childElement.setAttribute("ZOrder",
+						Integer.toString(Globals.content.getComponentZOrder((Component) c)));
+				root.appendChild(childElement);
+			}
+			TransformerFactory transformerFactory = TransformerFactory.newInstance();
+			Transformer transformer = transformerFactory.newTransformer();
+			StringWriter stringWriter = new StringWriter();
+			transformer.transform(new DOMSource(doc), new StreamResult(stringWriter));
+			StringSelection stringSelection = new StringSelection(stringWriter.toString());
+			Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+			clipboard.setContents(stringSelection, null);
+		} catch (ParserConfigurationException | TransformerException e) {
+			e.printStackTrace();
+		}
+	}
+	public static void deselectAllComponents() {
+		activeComponent = null;
+		for (ComponentsInterface l : selectionList) {
+			l.setBorder(borderDefault);
+		}
+		selectionList.clear();
+		content.repaint();
+	}
+	public static List<DBField> getSelectDescription(String sql) {
+		try {
+			Statement stat = connection.createStatement();
+			ResultSet result = stat.executeQuery(sql);
+			ResultSetMetaData resultmd = result.getMetaData();
+			int cc= resultmd.getColumnCount();
+			List<DBField> FieldList = new ArrayList<DBField>();
+			for(int i = 1; i <= cc; i++) {
+				DBField field = new DBField();
+				field.Name = resultmd.getColumnName(i);
+				field.Type = resultmd.getColumnClassName(i);
+				FieldList.add(field);
+			}
+			return FieldList;
+		} catch (SQLException e) {
+			e.printStackTrace();
+			return null;
+		}
+	}
+	public static ArrayList<Object> getSelectTestResult(String sql) {
+		ArrayList<Object> arrays = new ArrayList<Object>(2);
+		try {
+			Statement stat = connection.createStatement();
+			ResultSet result = stat.executeQuery(sql);
+			ResultSetMetaData resultmd = result.getMetaData();
+			int cc= resultmd.getColumnCount();
+			String [] columns = new String[cc];
+			String[][] fields = new String[100][cc];
+			List<DBField> FieldList = new ArrayList<DBField>();
+			for(int i = 1; i <= cc; i++) {
+				DBField field = new DBField();
+				field.Name = resultmd.getColumnName(i);
+				field.Type = resultmd.getColumnClassName(i);
+				FieldList.add(field);
+				columns[i-1] = field.Name;
+			}
+			arrays.add(columns);
+			int i = 0;
+			while(result.next()) {
+				for (int j = 1; j <= FieldList.size(); j++) {
+					fields[i][j-1] = result.getString(j);
+				}
+				i++;
+				if(i == 100) break;
+			}
+			String[][] fields2 = new String[i][cc];
+			if(i < 100) {
+				for(int x = 0; x<i; x++) {
+					fields2[x] = fields[x];
+				}
+				arrays.add(fields2);
+			}else {
+				arrays.add(fields);
+			}
+			return arrays;
+		} catch (SQLException e) {
+			e.printStackTrace();
+			return null;
+		}
+	}
+	public static void parseDocToBands(Document doc) {
+		NodeList nodeList = doc.getElementsByTagName("BAND");
+		for (int i = 0; i < nodeList.getLength(); i++) {
+			Node node = nodeList.item(i);
+			String height = node.getAttributes().getNamedItem("Height").getNodeValue();
+			String type = node.getAttributes().getNamedItem("Type").getNodeValue();
+			PMainWindow.addBand(Integer.parseInt(height), type);
+			bandPointer.setFromNode(node);
+		}
+	}
+	@SuppressWarnings("unchecked")
+	public static void parseDocToComponents(Document doc, boolean setZorder, boolean select) {
+		List<String> zOrdersList = new ArrayList<String>();
+		Node root = doc.getElementsByTagName("REPORT").item(0);
+		try {
+			int PageX = Integer.parseInt(root.getAttributes().getNamedItem("X").getNodeValue())*5;
+			int PageY = Integer.parseInt(root.getAttributes().getNamedItem("Y").getNodeValue())*5;
+			page.pageCount = Integer.parseInt(root.getAttributes().getNamedItem("pageCount").getNodeValue());
+			Globals.page.setBounds(0, 0, PageX, PageY);
+			Globals.page.setPreferredSize(new Dimension(PageX, PageY));
+			for(Band b : Globals.bandList) {
+				b.setWidth(PageX);
+			}
+		} catch (Exception e) {
+		}
+		NodeList nodeList = doc.getElementsByTagName("COMPONENT");
+		for (int i = 0; i < nodeList.getLength(); i++) {
+			Node node = nodeList.item(i);
+			String componentClass = node.getAttributes().getNamedItem("Class").getNodeValue();
+			String x = node.getAttributes().getNamedItem("X").getNodeValue();
+			String y = node.getAttributes().getNamedItem("Y").getNodeValue();
+			String width = node.getAttributes().getNamedItem("Width").getNodeValue();
+			String height = node.getAttributes().getNamedItem("Height").getNodeValue();
+			String zOrder = node.getAttributes().getNamedItem("ZOrder").getNodeValue();
+			try {
+				PMainWindow.addComponent(0, Integer.parseInt(x), Integer.parseInt(y), Integer.parseInt(width),
+						Integer.parseInt(height), Class.forName("projektant.component." + componentClass));
+				componentPointer.setFromNode(node);
+				zOrdersList.add(zOrder);
+				for (ComponentsInterface cl : componentList) {
+					if (componentPointer.getName().equals(cl.getName())
+							&& !cl.equals(componentPointer)) {
+						Method method;
+						try {
+							method = componentPointer.getClass().getMethod("setDefaultName");
+							method.invoke(componentPointer);
+						} catch (NoSuchMethodException | SecurityException | IllegalAccessException
+								| IllegalArgumentException | InvocationTargetException e) {
+							e.printStackTrace();
+						}
+						break;
+					}
+				}
+				if (select) {
+					selectionList.add(componentPointer);
+					activeComponent = componentPointer;
+				}
+			} catch (NumberFormatException e) {
+				e.printStackTrace();
+			} catch (ClassNotFoundException e) {
+				e.printStackTrace();
+			}
+		}
+		int counter = 0;
+		if (setZorder) {
+			for (ComponentsInterface c : componentList) {
+				Globals.content.setComponentZOrder((Component) c, Integer.parseInt(zOrdersList.get(counter++)));
+			}
+			for (Band b : bandList) {
+				b.componentsList.sort(new ZIndexComparator());
+			}
+		}
+		Globals.content.repaint();
+	}
+	public static void pasteSelection() {
+		selectionList.clear();
+		Clipboard systemClipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+		DataFlavor dataFlavor = DataFlavor.stringFlavor;
+		if (systemClipboard.isDataFlavorAvailable(dataFlavor)) {
+			try {
+				String text = (String) systemClipboard.getData(dataFlavor);
+				Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+						.parse(new InputSource(new StringReader(text)));
+				parseDocToComponents(doc, false, true);
+			} catch (UnsupportedFlavorException | IOException | SAXException | ParserConfigurationException e) {
+				//e.printStackTrace();
+			}
+		}
+		MouseCheck.mouseMode = MouseMode.MOVE;
+		content.repaint();
+	}
+	public static void selectComponent(ComponentsInterface c) {
+		selectComponent(c,false);
+	}
+	public static void selectComponent(ComponentsInterface c, boolean onlyThis) {
+		activeComponent = c;
+		activeComponent.setBorder(borderSelected);
+		if (!selectionList.contains(c) || onlyThis) {
+			for (ComponentsInterface l : selectionList) {
+				l.setBorder(borderDefault);
+			}
+			selectionList.clear();
+			selectionList.add(c);
+			content.repaint();
+		}
+	}
+	public static void setPages(boolean pageSizeChange) {
+		int width = Globals.page.getWidth();
+		int height = Globals.page.getHeight()/page.pageCount;
+		int neededHeight = height;
+		int addPagesNeeded = 0;
+		if (Globals.bandList.size() > 0) {
+			Band b  = Globals.bandList.get(Globals.bandList.size()-1);
+			int bandEnd = b.getHeight() + b.getY();
+			if(neededHeight < bandEnd){
+				neededHeight = bandEnd;
+			}
+		}
+		addPagesNeeded = (int)Math.ceil((double)neededHeight/(double)height) -1;
+		page.pageCount = 1 + addPagesNeeded;
+		content.setSize(new Dimension(width, height*(page.pageCount)));
+		page.setSize(new Dimension(width, height*(page.pageCount)));
+	}
+	public static void setSelectionRectangle(Rectangle2D r) {
+		Globals.content.setSelectionRectangle(r);
+		Globals.page.setSelectionRectangle(r);
+	}
+	public static void moveBand(Band band, int index) {
+		int bandY = 0;
+		bandPointer = band;
+		int height = bandPointer.getHeight();
+		int orgY = bandPointer.getY();
+		int orgIndex = bandList.indexOf(band);
+		List<ComponentsInterface> bandComponents = bandPointer.componentsList.subList(0, bandPointer.componentsList.size());
+		int CurIndex = 0;
+		int targetIndex = index;
+		for (Band b : bandList) {
+			if (CurIndex < targetIndex && CurIndex != orgIndex) {
+				bandY += b.getHeight();
+			}
+			if (CurIndex < orgIndex && CurIndex >= targetIndex && orgIndex > targetIndex){
+				b.setY(b.getY()+height);
+				for (ComponentsInterface l : b.componentsList) {
+					l.setY(l.getY()+height);
+				}
+			}else if(CurIndex > orgIndex && CurIndex <= targetIndex && orgIndex < targetIndex){
+				b.setY(b.getY()-height);
+				for (ComponentsInterface l : b.componentsList) {
+					l.setY(l.getY()-height);
+				}
+			}
+			CurIndex++;
+		}
+		bandPointer.setBounds(0, bandY, page.getWidth(), height);
+		for (ComponentsInterface l : bandComponents) {
+			int y = l.getY();
+			l.setY(y - orgY + bandY);
+		}
+		bandList.remove(orgIndex);
+		if (targetIndex > bandList.size()) {
+		    bandList.add(bandPointer);
+		} else {
+		    bandList.add(targetIndex, bandPointer);
+		}
+	}
+}
