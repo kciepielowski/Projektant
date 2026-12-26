@@ -32,6 +32,7 @@ import javax.swing.SwingConstants;
 
 import projektant.component.helpers.ComponentsInterface;
 import projektant.component.helpers.ZIndexComparator;
+import projektant.enums.BandType;
 import projektant.enums.Directions;
 import projektant.services.AppProperties;
 import projektant.services.FilesService;
@@ -1041,6 +1042,45 @@ public class PropertiesPanel {
 			String bandTypes [] = {Globals.trans.getString("NORMAL"), Globals.trans.getString("CHILD"), Globals.trans.getString("HEADER"), Globals.trans.getString("FOOTER"), Globals.trans.getString("PAGEH"), Globals.trans.getString("PAGEF")};
 			addControlPanelComboBoxField(Globals.trans.getString("BAND_TYPE"), 80, Globals.TEXT_FIELD_HEIGHT,
 					new JComboBox<String>(), bandTypes, 200, Globals.TEXT_FIELD_HEIGHT, Globals.activeBand.getBandType(), method, true, true);
+			if (Globals.activeBand.getBandTypeEnum() == BandType.CHILD) {
+				List<String> fatherValues = new ArrayList<String>();
+				fatherValues.add(Globals.trans.getString("NONE"));
+				for (Band band : Globals.bandList) {
+					if (band != Globals.activeBand && !band.isDescendantOf(Globals.activeBand)) {
+						fatherValues.add(band.getName());
+					}
+				}
+				parameterTypes[0] = String.class;
+				try {
+					method = Band.class.getMethod("setFatherBandByName", parameterTypes);
+				} catch (NoSuchMethodException | SecurityException e) {
+					e.printStackTrace();
+				}
+				String selected = Globals.activeBand.getFatherBand() != null
+						? Globals.activeBand.getFatherBand().getName() : Globals.trans.getString("NONE");
+				addControlPanelComboBoxField(Globals.trans.getString("FATHER_BAND"), 90, Globals.TEXT_FIELD_HEIGHT,
+						new JComboBox<String>(), fatherValues.toArray(new String[fatherValues.size()]), 200,
+						Globals.TEXT_FIELD_HEIGHT, selected, method, true, true);
+			}
+			List<String> childValues = new ArrayList<String>();
+			childValues.add(Globals.trans.getString("NONE"));
+			for (Band band : Globals.bandList) {
+				if (band.getBandTypeEnum() == BandType.CHILD
+						&& (band.getFatherBand() == null || band.getFatherBand() == Globals.activeBand)) {
+					childValues.add(band.getName());
+				}
+			}
+			parameterTypes[0] = String.class;
+			try {
+				method = Band.class.getMethod("setChildBandByName", parameterTypes);
+			} catch (NoSuchMethodException | SecurityException e) {
+				e.printStackTrace();
+			}
+			String selectedChild = Globals.activeBand.getChildBand() != null
+					? Globals.activeBand.getChildBand().getName() : Globals.trans.getString("NONE");
+			addControlPanelComboBoxField(Globals.trans.getString("CHILD_BAND"), 90, Globals.TEXT_FIELD_HEIGHT,
+					new JComboBox<String>(), childValues.toArray(new String[childValues.size()]), 200,
+					Globals.TEXT_FIELD_HEIGHT, selectedChild, method, true, true);
 			parameterTypes[0] = int.class;
 			try {
 				method = Band.class.getMethod("setHeight", parameterTypes);
@@ -1056,33 +1096,40 @@ public class PropertiesPanel {
 			}
 			addControlPanelTextField(Globals.trans.getString("HEIGHT"), 60, Globals.TEXT_FIELD_HEIGHT, new JTextPane(), 225,
 					Globals.TEXT_FIELD_HEIGHT, val, method, true, true, false);
-			parameterTypes[0] = String.class;
-			try {
-				method = Band.class.getMethod("setSql", parameterTypes);
-			} catch (NoSuchMethodException | SecurityException e) {
-				e.printStackTrace();
+			if (Globals.activeBand.getBandTypeEnum() == BandType.CHILD) {
+				JLabel info = new JLabel(Globals.trans.getString("CHILD_DATA_INFO"));
+				info.setSize(290, Globals.TEXT_FIELD_HEIGHT);
+				info.setPreferredSize(info.getSize());
+				PMainWindow.propertiesPanel.add(info);
+			} else {
+				parameterTypes[0] = String.class;
+				try {
+					method = Band.class.getMethod("setSql", parameterTypes);
+				} catch (NoSuchMethodException | SecurityException e) {
+					e.printStackTrace();
+				}
+				JTextPane sql = new JTextPane();
+				addControlPanelTextField(Globals.trans.getString("SELECT"), 60, Globals.TEXT_FIELD_HEIGHT, sql, 225,
+						Globals.TEXT_FIELD_HEIGHT*5, Globals.activeBand.getSql(), method, true, false, false);
+				JButton field = new JButton();
+				field.setSize(120, Globals.TEXT_FIELD_HEIGHT);
+				field.setPreferredSize(field.getSize());
+				field.setText(Globals.trans.getString("RESULT_FIELDS"));
+				field.addActionListener(e -> {
+					Globals.ConnectToDB();
+					new SqlFieldDescriptionWindow(sql.getText());
+				});
+				PMainWindow.propertiesPanel.add(field);
+				field = new JButton();
+				field.setSize(120, Globals.TEXT_FIELD_HEIGHT);
+				field.setPreferredSize(field.getSize());
+				field.setText(Globals.trans.getString("TEST_SELECT"));
+				field.addActionListener(e -> {
+					Globals.ConnectToDB();
+					new SqlSelectResultWindow(sql.getText());
+				});
+				PMainWindow.propertiesPanel.add(field);
 			}
-			JTextPane sql = new JTextPane();
-			addControlPanelTextField(Globals.trans.getString("SELECT"), 60, Globals.TEXT_FIELD_HEIGHT, sql, 225,
-					Globals.TEXT_FIELD_HEIGHT*5, Globals.activeBand.getSql(), method, true, false, false);
-			JButton field = new JButton();
-			field.setSize(120, Globals.TEXT_FIELD_HEIGHT);
-			field.setPreferredSize(field.getSize());
-			field.setText(Globals.trans.getString("RESULT_FIELDS"));
-			field.addActionListener(e -> {
-				Globals.ConnectToDB();
-				new SqlFieldDescriptionWindow(sql.getText());
-			});
-			PMainWindow.propertiesPanel.add(field);
-			field = new JButton();
-			field.setSize(120, Globals.TEXT_FIELD_HEIGHT);
-			field.setPreferredSize(field.getSize());
-			field.setText(Globals.trans.getString("TEST_SELECT"));
-			field.addActionListener(e -> {
-				Globals.ConnectToDB();
-				new SqlSelectResultWindow(sql.getText());
-			});
-			PMainWindow.propertiesPanel.add(field);
 		}
 	}
 }

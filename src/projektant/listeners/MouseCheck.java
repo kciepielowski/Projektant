@@ -150,11 +150,18 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 						l.disposeComponent();
 					}
 					Globals.selectionList.clear();
-					int bindex = Globals.bandList.indexOf(Globals.activeBand);
-					int bheight = Globals.activeBand.getHeight();
-					Globals.bandList.remove(Globals.activeBand);
-					Globals.content.remove(Globals.activeBand);
-					Globals.activeBand.disposeComponent();
+					Band removedBand = Globals.activeBand;
+					int bindex = Globals.bandList.indexOf(removedBand);
+					int bheight = removedBand.getHeight();
+					removedBand.setFatherBand(null);
+					removedBand.setChildBand(null);
+					if (Globals.headerBand == removedBand) Globals.headerBand = null;
+					if (Globals.footerBand == removedBand) Globals.footerBand = null;
+					if (Globals.pageHeaderBand == removedBand) Globals.pageHeaderBand = null;
+					if (Globals.pageFooterBand == removedBand) Globals.pageFooterBand = null;
+					Globals.bandList.remove(removedBand);
+					Globals.content.remove(removedBand);
+					removedBand.disposeComponent();
 					Globals.activeBand = null;
 					for (int i = bindex; i<Globals.bandList.size(); i++ ) {
 						Band band = Globals.bandList.get(i);
@@ -174,6 +181,7 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
 						e1.printStackTrace();
 					}
+					Globals.orderBands();
 					Globals.content.repaint(200);
 					Globals.setPages(false);
 				});

@@ -6,7 +6,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -31,7 +30,7 @@ import org.xml.sax.SAXException;
 
 import projektant.Band;
 import projektant.Globals;
-import projektant.PropertiesPanel;
+import projektant.PMainWindow;
 import projektant.component.helpers.ComponentsInterface;
 
 public class FilesService {
@@ -115,29 +114,35 @@ public class FilesService {
 		} else {
 			return;
 		}
+		OpenReport(file);
+	}
+	public static void OpenReport(File file) {
+		if (file == null) {
+			return;
+		}
 		Globals.activeComponent = null;
+		Globals.activeBand = null;
 		Globals.bandPointer = null;
+		Globals.headerBand = null;
+		Globals.footerBand = null;
+		Globals.pageHeaderBand = null;
+		Globals.pageFooterBand = null;
 		for (Component l : Globals.content.getComponents()) {
 			if (l instanceof ComponentsInterface) {
 				Globals.content.remove((Component) l);
 				Globals.componentList.remove((ComponentsInterface) l);
 				((ComponentsInterface) l).disposeComponent();
 			} else if (l instanceof Band) {
+				Band band = (Band) l;
+				band.setFatherBand(null);
+				band.setChildBand(null);
 				Globals.content.remove((Component) l);
-				Globals.bandList.remove((Band) l);
-				((Band) l).disposeComponent();
+				Globals.bandList.remove(band);
+				band.disposeComponent();
 			}
 		}
 		Globals.selectionList.clear();
-		try {
-			PropertiesPanel.setPropertiesPanel();
-		} catch (IllegalAccessException e1) {
-			e1.printStackTrace();
-		} catch (IllegalArgumentException e1) {
-			e1.printStackTrace();
-		} catch (InvocationTargetException e1) {
-			e1.printStackTrace();
-		}
+		PMainWindow.refreshPropertiesPanel();
 		try (ZipFile zipFile = new ZipFile(file)) {
 			ZipEntry zipEntry = zipFile.getEntry("bands.xml");
 			try (InputStream inputStream = new BufferedInputStream(zipFile.getInputStream(zipEntry))) {

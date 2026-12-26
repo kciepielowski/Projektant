@@ -1,147 +1,1128 @@
 package projektant.services;
 
+import java.awt.Color;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeSet;
+
 import projektant.Globals;
 import projektant.component.helpers.ComponentsInterface;
+import projektant.types.ComponentFunction;
+import projektant.types.DBField;
 
+/**
+ * Interpreter for band code. Supports assigning component properties
+ * (comp.property = value; or comp.setProperty(value);), reading/writing
+ * DataService.FieldList and DataService.Parameters values, and evaluating
+ * expressions in if / else if / else conditions.
+ *
+ * Property names come from ComponentsInterface getters/setters and from
+ * GetComponentFunctions() of concrete components (e.g. ShapeType, CodeType).
+ * Method-call syntax (comp.getVisible(), comp.setText("...")) is also accepted.
+ * Data values are referenced as fields.NAME / params.NAME / DataService.FieldList.NAME /
+ * DataService.Parameters.NAME or :NAME (FieldList first, then Parameters).
+ */
 public class CodeInterpreterService {
 
+	private static final int SOURCE_FIELD = 0;
+	private static final int SOURCE_PARAM = 1;
+	private static final int SOURCE_ANY = 2;
+
+	private static class DataRef {
+		final int source;
+		final String name;
+
+		DataRef(int source, String name) {
+			this.source = source;
+			this.name = name;
+		}
+	}
+
 	public static void execute(String code) {
-		codeWorker(code+" ", true);
+		run(code, true);
 	}
 
 	public static void validate(String code) {
-		codeWorker(code+" ", false);
+		run(code, false);
 	}
-	private static void codeWorker(String code, boolean is_execute) {
-		String word = "";
-		String prevWord = "";
-		String subcode = "";
-		ComponentsInterface activeComponent = null;
-		boolean ifStatment = false;
-		boolean setVisible = false;
-		boolean boolResult = false;
-		boolean equals = false;
-		boolean greater = false;
-		boolean less = false;
-		boolean greaterEquals = false;
-		boolean lessEquals = false;
-		int codePartBracketOpen = 0;
-		int booleanBracketOpen = 0;
-		for (int i = 0; i < code.length(); i++){
-			char c = code.charAt(i);
-			if (codePartBracketOpen > 0) {
-				switch (c) {
-				case '{':
-					++codePartBracketOpen;
-					subcode = subcode + c;
-					break;
-				case '}':
-					--codePartBracketOpen;
-					break;
-				default:
-					subcode = subcode + c;
-					break;
+
+	private static void run(String code, boolean is_execute) {
+		if (code == null || code.trim().isEmpty()) {
+			return;
+		}
+		Parser parser = new Parser(tokenize(code), is_execute);
+		parser.parseStatements(false);
+		if (parser.hasNext()) {
+			parser.error("Unexpected token '" + parser.peek().value + "'");
+		}
+	}
+
+	private static void error(String message) {
+		System.err.println("CodeInterpreter: " + message);
+	}
+
+	private enum TokenType {
+		WORD, NUMBER, STRING, SYMBOL
+	}
+
+	private static class Token {
+		final TokenType type;
+		final String value;
+
+		Token(TokenType type, String value) {
+			this.type = type;
+			this.value = value;
+		}
+	}
+
+	/** A readable/writable component property resolved via reflection. */
+	private static class Property {
+		final String name;
+		final Class<?> type;
+		final Method getter;
+		final Method setter;
+
+		Property(String name, Method getter, Method setter, Class<?> type) {
+			this.name = name;
+			this.getter = getter;
+			this.setter = setter;
+			this.type = type;
+		}
+
+		Object get(ComponentsInterface c) {
+			if (getter == null) {
+				error("property '" + name + "' cannot be read");
+				return null;
+			}
+			try {
+				return getter.invoke(c);
+			} catch (IllegalAccessException | InvocationTargetException e) {
+				error("cannot read '" + name + "': " + e.getMessage());
+				return null;
+			}
+		}
+
+		void set(ComponentsInterface c, Object value) {
+			if (setter == null) {
+				error("property '" + name + "' is read-only");
+				return;
+			}
+			Object converted = convert(value, type, name);
+			if (converted == null) {
+				return;
+			}
+			try {
+				setter.invoke(c, converted);
+			} catch (IllegalAccessException | InvocationTargetException e) {
+				error("cannot set '" + name + "': " + e.getMessage());
+			}
+		}
+	}
+
+	private static final Map<Class<?>, Map<String, Property>> PROPERTY_CACHE =
+			new HashMap<Class<?>, Map<String, Property>>();
+	private static final Map<String, String> ALIASES = new HashMap<String, String>();
+
+	static {
+		alias("bg", "background");
+		alias("bgcolor", "background");
+		alias("backgroundcolor", "background");
+		alias("fg", "foreground");
+		alias("fgcolor", "foreground");
+		alias("foregroundcolor", "foreground");
+		alias("font", "fontname");
+		alias("bold", "fontbold");
+		alias("italic", "fontitalic");
+		alias("align", "horizontalalignment");
+		alias("halign", "horizontalalignment");
+		alias("valign", "verticalalignment");
+		alias("angle", "rotation");
+		alias("rotationangle", "rotation");
+		alias("left", "x");
+		alias("top", "y");
+	}
+
+	private static void alias(String alias, String target) {
+		ALIASES.put(alias, target);
+	}
+
+	private static Map<String, Property> propertiesOf(ComponentsInterface c) {
+		Class<?> cls = c.getClass();
+		Map<String, Property> cached = PROPERTY_CACHE.get(cls);
+		if (cached != null) {
+			return cached;
+		}
+		Map<String, Method> getters = new HashMap<String, Method>();
+		Map<String, Method> setters = new HashMap<String, Method>();
+		for (Method m : ComponentsInterface.class.getMethods()) {
+			String name = m.getName();
+			if (m.getParameterTypes().length == 0
+					&& (name.startsWith("get") || name.startsWith("is"))) {
+				String key = propertyKey(name.startsWith("get") ? name.substring(3) : name.substring(2));
+				if (!key.isEmpty()) {
+					getters.put(key, m);
 				}
-				if (codePartBracketOpen == 0) {
-					codeWorker(subcode + " ", is_execute);
-					subcode = "";
+			} else if (m.getParameterTypes().length == 1 && name.startsWith("set")) {
+				String key = propertyKey(name.substring(3));
+				if (!key.isEmpty()) {
+					setters.put(key, m);
 				}
-			} else
-			{
-				if (word.isEmpty() && wordStartAllowedChar(c)) {
-						word = "" + c;
-				} else {
-					if(wordAllowedChar(c) && !word.isEmpty()) {
-						word = word + c;
-					} else {
-						switch(c) {
-						case '(':
-							if(ifStatment) {
-								++booleanBracketOpen;
-							}
-							break;
-						case ')':
-							/*
-							 * TODO: check boolean value
-							 */
-							if(ifStatment) {
-								ifStatment = (--booleanBracketOpen>0);
-							}
-							break;
-						case '{':
-							++codePartBracketOpen;
-							subcode = "";
-							break;
-						case '}':
-							--codePartBracketOpen;
-							break;
-						case '.':
-							activeComponent = getComponent(word);
-							break;
-						case '=':
-							switch (code.charAt(i+1)) {
-							case '>':
-								greaterEquals = true;
-								i++;
-								break;
-							case '<':
-								lessEquals = true;
-								i++;
-								break;
-							default:
-								equals = true;
-								break;
-							}
-							break;
-						case ';':
-							if (booleanBracketOpen == 0 && setVisible && equals && is_execute) activeComponent.setVisible(boolResult);
-							equals = false;
-							greater = false;
-							less = false;
-							greaterEquals = false;
-							lessEquals = false;
-							activeComponent = null;
-						    break;
-						default:
-							break;
-						}
-						System.out.println(word);
-						switch(word) {
-						case "if":
-							ifStatment = true;
-							break;
-						case "visible":
-							setVisible = true;
-							break;
-						case "true":
-							boolResult = true;
-							break;
-						case "false":
-							boolResult = false;
-							break;
-						default:
-							break;
-						}
-						prevWord = word;
-						word = "";
+			}
+		}
+		for (ComponentFunction cf : c.GetComponentFunctions()) {
+			String key = propertyKey(cf.name);
+			try {
+				getters.put(key, cls.getMethod("get" + cf.name));
+			} catch (NoSuchMethodException e) {
+				// optional getter
+			}
+			try {
+				setters.put(key, cls.getMethod("set" + cf.name, cf.parameterType));
+			} catch (NoSuchMethodException e) {
+				// optional setter
+			}
+		}
+		Map<String, Property> props = new HashMap<String, Property>();
+		for (Map.Entry<String, Method> entry : getters.entrySet()) {
+			String key = entry.getKey();
+			Method getter = isSupportedType(entry.getValue().getReturnType()) ? entry.getValue() : null;
+			Method setter = setters.get(key);
+			// Renaming a component at render time would break references to it.
+			if ("name".equals(key)) {
+				setter = null;
+			}
+			if (setter != null && !isSupportedType(setter.getParameterTypes()[0])) {
+				setter = null;
+			}
+			if (getter != null || setter != null) {
+				Class<?> type = setter != null ? setter.getParameterTypes()[0] : getter.getReturnType();
+				props.put(key, new Property(key, getter, setter, type));
+			}
+		}
+		for (Map.Entry<String, String> entry : ALIASES.entrySet()) {
+			Property target = props.get(entry.getValue());
+			if (target != null) {
+				props.put(entry.getKey(), target);
+			}
+		}
+		PROPERTY_CACHE.put(cls, props);
+		return props;
+	}
+
+	private static String propertyKey(String name) {
+		return name.replace("_", "").toLowerCase(Locale.ROOT);
+	}
+
+	private static boolean isSupportedType(Class<?> type) {
+		return type == int.class || type == Integer.class
+				|| type == long.class || type == Long.class
+				|| type == float.class || type == Float.class
+				|| type == double.class || type == Double.class
+				|| type == boolean.class || type == Boolean.class
+				|| type == String.class || type == Color.class;
+	}
+
+	private static Property findProperty(ComponentsInterface c, String name) {
+		Map<String, Property> props = propertiesOf(c);
+		String key = propertyKey(name);
+		Property prop = props.get(key);
+		if (prop == null && (key.startsWith("get") || key.startsWith("set"))) {
+			prop = props.get(key.substring(3));
+		}
+		if (prop == null && key.startsWith("is")) {
+			prop = props.get(key.substring(2));
+		}
+		if (prop == null) {
+			error("unknown property '" + name + "' on '" + c.getName()
+					+ "'; available: " + availableProperties(props));
+		}
+		return prop;
+	}
+
+	private static String availableProperties(Map<String, Property> props) {
+		StringBuilder sb = new StringBuilder();
+		for (String key : new TreeSet<String>(props.keySet())) {
+			if (sb.length() > 0) {
+				sb.append(", ");
+			}
+			sb.append(key);
+		}
+		return sb.toString();
+	}
+
+	private static class Parser {
+		private final List<Token> tokens;
+		private final boolean execute;
+		private int pos;
+
+		Parser(List<Token> tokens, boolean execute) {
+			this.tokens = tokens;
+			this.execute = execute;
+		}
+
+		boolean hasNext() {
+			return pos < tokens.size();
+		}
+
+		Token peek() {
+			return hasNext() ? tokens.get(pos) : null;
+		}
+
+		Token next() {
+			return tokens.get(pos++);
+		}
+
+		boolean match(String symbol) {
+			Token t = peek();
+			if (t != null && t.type == TokenType.SYMBOL && symbol.equals(t.value)) {
+				pos++;
+				return true;
+			}
+			return false;
+		}
+
+		boolean peekSymbol(String symbol) {
+			Token t = peek();
+			return t != null && t.type == TokenType.SYMBOL && symbol.equals(t.value);
+		}
+
+		void expect(String symbol) {
+			if (!match(symbol)) {
+				error("Expected '" + symbol + "'");
+			}
+		}
+
+		void error(String message) {
+			System.err.println("CodeInterpreter: " + message + " (token " + pos + ")");
+		}
+
+		void parseStatements(boolean inBlock) {
+			while (hasNext()) {
+				Token t = peek();
+				if (t.type == TokenType.SYMBOL && "}".equals(t.value)) {
+					if (inBlock) {
+						return;
 					}
+					error("Unexpected '}'");
+					pos++;
+					continue;
+				}
+				if (match(";")) {
+					continue;
+				}
+				if (t.type == TokenType.WORD && "if".equalsIgnoreCase(t.value)) {
+					pos++;
+					parseIf();
+					continue;
+				}
+				if (isDataStatement()) {
+					parseDataStatement();
+					continue;
+				}
+				if (isComponentReference()) {
+					parseStatement();
+					continue;
+				}
+				error("Unexpected token '" + t.value + "'");
+				recover();
+			}
+		}
+
+		private boolean isDataStatement() {
+			Token t = peek();
+			if (t.type == TokenType.SYMBOL && ":".equals(t.value)) {
+				return pos + 1 < tokens.size() && tokens.get(pos + 1).type == TokenType.WORD;
+			}
+			return t.type == TokenType.WORD && isDataNamespace(t.value)
+					&& pos + 1 < tokens.size()
+					&& tokens.get(pos + 1).type == TokenType.SYMBOL
+					&& ".".equals(tokens.get(pos + 1).value);
+		}
+
+		private void parseDataStatement() {
+			DataRef ref = parseDataReference();
+			if (ref == null) {
+				recover();
+				return;
+			}
+			if (!match("=")) {
+				error("Expected '=' after '" + ref.name + "'");
+				recover();
+				return;
+			}
+			Object value = parseExpression();
+			expect(";");
+			if (execute && value != null) {
+				writeData(ref, value);
+			}
+		}
+
+		private boolean isComponentReference() {
+			return peek().type == TokenType.WORD
+					&& pos + 1 < tokens.size()
+					&& tokens.get(pos + 1).type == TokenType.SYMBOL
+					&& ".".equals(tokens.get(pos + 1).value);
+		}
+
+		private void parseIf() {
+			if (!match("(")) {
+				error("Expected '(' after if");
+				recover();
+				return;
+			}
+			Object condition = parseExpression();
+			expect(")");
+			boolean branch = truthy(condition);
+			// In validate mode parse all branches so that syntax and property
+			// names are checked everywhere, without modifying any component.
+			parseBlock(execute ? branch : true);
+			if (peek() != null && peek().type == TokenType.WORD
+					&& "else".equalsIgnoreCase(peek().value)) {
+				pos++;
+				if (peek() != null && peek().type == TokenType.WORD
+						&& "if".equalsIgnoreCase(peek().value)) {
+					pos++;
+					parseIf();
+				} else {
+					parseBlock(execute ? !branch : true);
+				}
+			}
+		}
+
+		private void parseBlock(boolean run) {
+			if (!match("{")) {
+				error("Expected '{' after if condition");
+				return;
+			}
+			if (run) {
+				parseStatements(true);
+				expect("}");
+			} else {
+				skipBlock();
+			}
+		}
+
+		private void skipBlock() {
+			int depth = 1;
+			while (hasNext() && depth > 0) {
+				Token t = next();
+				if (t.type == TokenType.SYMBOL) {
+					if ("{".equals(t.value)) {
+						depth++;
+					} else if ("}".equals(t.value)) {
+						depth--;
+					}
+				}
+			}
+			if (depth > 0) {
+				error("Unclosed '{' block");
+			}
+		}
+
+		private void parseStatement() {
+			String componentName = next().value;
+			expect(".");
+			Token operation = next();
+			if (operation.type != TokenType.WORD) {
+				error("Expected property or method name after '" + componentName + ".'");
+				recover();
+				return;
+			}
+			Object value = null;
+			boolean validSyntax = false;
+			if (match("(")) {
+				if (match(")")) {
+					validSyntax = isGetterCall(componentName, operation.value);
+					if (!validSyntax) {
+						error("Expected value for '" + componentName + "." + operation.value + "(...)'");
+					}
+				} else {
+					value = parseExpression();
+					expect(")");
+					validSyntax = true;
+				}
+			} else if (match("=")) {
+				validSyntax = true;
+				value = parseExpression();
+			} else {
+				error("Expected '(' or '=' after '" + operation.value + "'");
+			}
+			expect(";");
+			if (validSyntax && execute && value != null) {
+				apply(componentName, operation.value, value);
+			}
+		}
+
+		private Object parseExpression() {
+			return parseOr();
+		}
+
+		private Object parseOr() {
+			Object left = parseAnd();
+			while (peekSymbol("||")) {
+				pos++;
+				Object right = parseAnd();
+				left = Boolean.valueOf(truthy(left) || truthy(right));
+			}
+			return left;
+		}
+
+		private Object parseAnd() {
+			Object left = parseEquality();
+			while (peekSymbol("&&")) {
+				pos++;
+				Object right = parseEquality();
+				left = Boolean.valueOf(truthy(left) && truthy(right));
+			}
+			return left;
+		}
+
+		private Object parseEquality() {
+			Object left = parseComparison();
+			while (peekSymbol("==") || peekSymbol("!=")) {
+				String op = next().value;
+				Object right = parseComparison();
+				boolean equal = eq(left, right);
+				left = Boolean.valueOf("==".equals(op) ? equal : !equal);
+			}
+			return left;
+		}
+
+		private Object parseComparison() {
+			Object left = parseAdditive();
+			while (peekSymbol("<") || peekSymbol("<=") || peekSymbol(">") || peekSymbol(">=")) {
+				String op = next().value;
+				Object right = parseAdditive();
+				Integer cmp = compare(left, right);
+				if (cmp == null) {
+					left = Boolean.FALSE;
+				} else {
+					left = Boolean.valueOf(compareResult(cmp.intValue(), op));
+				}
+			}
+			return left;
+		}
+
+		private Object parseAdditive() {
+			Object left = parseMultiplicative();
+			while (peekSymbol("+") || peekSymbol("-")) {
+				String op = next().value;
+				Object right = parseMultiplicative();
+				Object result = "+".equals(op) ? add(left, right) : arithmetic(left, right, op);
+				if (result != null) {
+					left = result;
+				}
+			}
+			return left;
+		}
+
+		private Object parseMultiplicative() {
+			Object left = parseUnary();
+			while (peekSymbol("*") || peekSymbol("/")) {
+				String op = next().value;
+				Object right = parseUnary();
+				Object result = arithmetic(left, right, op);
+				if (result != null) {
+					left = result;
+				}
+			}
+			return left;
+		}
+
+		private Object parseUnary() {
+			if (match("!")) {
+				return Boolean.valueOf(!truthy(parseUnary()));
+			}
+			if (match("-")) {
+				Double n = toNumber(parseUnary());
+				if (n == null) {
+					error("Expected number after '-'");
+					return null;
+				}
+				return Double.valueOf(-n.doubleValue());
+			}
+			if (match("+")) {
+				return parseUnary();
+			}
+			return parsePrimary();
+		}
+
+		private Object parsePrimary() {
+			if (!hasNext()) {
+				error("Expected value");
+				return null;
+			}
+			if (match("(")) {
+				Object value = parseExpression();
+				expect(")");
+				return value;
+			}
+			Token t = next();
+			if (t.type == TokenType.STRING) {
+				return t.value;
+			}
+			if (t.type == TokenType.NUMBER) {
+				return Double.valueOf(t.value);
+			}
+			if (t.type == TokenType.SYMBOL && ":".equals(t.value)
+					&& hasNext() && peek().type == TokenType.WORD) {
+				return readData(parseDataReference(t));
+			}
+			if (t.type == TokenType.WORD) {
+				if ("true".equalsIgnoreCase(t.value)) {
+					return Boolean.TRUE;
+				}
+				if ("false".equalsIgnoreCase(t.value)) {
+					return Boolean.FALSE;
+				}
+				if (isDataNamespace(t.value) && hasNext()
+						&& peek().type == TokenType.SYMBOL && ".".equals(peek().value)) {
+					return readData(parseDataReference(t));
+				}
+				if (pos + 1 < tokens.size()
+						&& tokens.get(pos).type == TokenType.SYMBOL
+						&& ".".equals(tokens.get(pos).value)) {
+					pos++; // '.'
+					Token property = next();
+					if (property.type != TokenType.WORD) {
+						error("Expected property name after '" + t.value + ".'");
+						return null;
+					}
+					if (match("(")) {
+						expect(")");
+					}
+					return readProperty(t.value, property.value);
+				}
+				Color named = namedColor(t.value);
+				if (named != null) {
+					return named;
+				}
+				error("Unexpected token '" + t.value + "' in expression");
+				return null;
+			}
+			error("Expected value, got '" + t.value + "'");
+			return null;
+		}
+
+		private DataRef parseDataReference() {
+			return parseDataReference(hasNext() ? next() : null);
+		}
+
+		private DataRef parseDataReference(Token first) {
+			if (first == null) {
+				error("Expected field or parameter name");
+				return null;
+			}
+			if (first.type == TokenType.SYMBOL && ":".equals(first.value)) {
+				if (!hasNext() || peek().type != TokenType.WORD) {
+					error("Expected field or parameter name after ':'");
+					return null;
+				}
+				return new DataRef(SOURCE_ANY, next().value);
+			}
+			String ns = first.value.toLowerCase(Locale.ROOT);
+			expect(".");
+			int source;
+			if ("dataservice".equals(ns)) {
+				if (!hasNext() || peek().type != TokenType.WORD) {
+					error("Expected 'FieldList' or 'Parameters' after 'DataService.'");
+					return null;
+				}
+				String list = next().value.toLowerCase(Locale.ROOT);
+				if ("fieldlist".equals(list)) {
+					source = SOURCE_FIELD;
+				} else if ("parameters".equals(list)) {
+					source = SOURCE_PARAM;
+				} else {
+					error("Expected 'FieldList' or 'Parameters' after 'DataService.', got '" + list + "'");
+					return null;
+				}
+				expect(".");
+			} else if ("field".equals(ns) || "fields".equals(ns) || "fieldlist".equals(ns)) {
+				source = SOURCE_FIELD;
+			} else {
+				source = SOURCE_PARAM;
+			}
+			if (!hasNext() || peek().type != TokenType.WORD) {
+				error("Expected field or parameter name");
+				return null;
+			}
+			return new DataRef(source, next().value);
+		}
+
+		private void recover() {
+			while (hasNext()) {
+				Token t = next();
+				if (t.type == TokenType.SYMBOL
+						&& (";".equals(t.value) || "}".equals(t.value))) {
+					return;
 				}
 			}
 		}
 	}
+
+	private static boolean isDataNamespace(String word) {
+		String ns = word.toLowerCase(Locale.ROOT);
+		return "field".equals(ns) || "fields".equals(ns) || "fieldlist".equals(ns)
+				|| "param".equals(ns) || "params".equals(ns) || "parameters".equals(ns)
+				|| "dataservice".equals(ns);
+	}
+
+	private static Object readData(DataRef ref) {
+		if (ref == null) {
+			return null;
+		}
+		DBField field = findField(ref);
+		if (field == null) {
+			error("unknown " + sourceName(ref.source) + " '" + ref.name + "'");
+			return null;
+		}
+		return field.Value == null ? "" : field.Value;
+	}
+
+	private static void writeData(DataRef ref, Object value) {
+		String text = valueToText(value);
+		if (text == null) {
+			return;
+		}
+		if (ref.source == SOURCE_PARAM) {
+			DataService.setParameter(ref.name, text);
+		} else if (ref.source == SOURCE_FIELD) {
+			setFieldValue(DataService.FieldList, ref.name, text);
+		} else {
+			DBField field = findField(ref);
+			if (field != null) {
+				field.Value = text;
+			} else {
+				DataService.setParameter(ref.name, text);
+			}
+		}
+	}
+
+	private static DBField findField(DataRef ref) {
+		if (ref.source == SOURCE_FIELD || ref.source == SOURCE_ANY) {
+			DBField field = findByName(DataService.FieldList, ref.name);
+			if (field != null || ref.source == SOURCE_FIELD) {
+				return field;
+			}
+		}
+		if (ref.source == SOURCE_PARAM || ref.source == SOURCE_ANY) {
+			return findByName(DataService.Parameters, ref.name);
+		}
+		return null;
+	}
+
+	private static DBField findByName(List<DBField> list, String name) {
+		for (DBField f : list) {
+			if (f.Name != null && f.Name.equalsIgnoreCase(name)) {
+				return f;
+			}
+		}
+		return null;
+	}
+
+	private static void setFieldValue(List<DBField> list, String name, String value) {
+		DBField field = findByName(list, name);
+		if (field == null) {
+			field = new DBField();
+			field.Name = name;
+			field.Type = isIntegerText(value) ? "java.lang.Long" : "java.lang.String";
+			list.add(field);
+		}
+		field.Value = value;
+	}
+
+	private static boolean isIntegerText(String value) {
+		if (value == null || value.isEmpty()) {
+			return false;
+		}
+		try {
+			return Long.toString(Long.parseLong(value)).equals(value);
+		} catch (NumberFormatException e) {
+			return false;
+		}
+	}
+
+	private static String sourceName(int source) {
+		switch (source) {
+		case SOURCE_FIELD: return "field in DataService.FieldList";
+		case SOURCE_PARAM: return "parameter in DataService.Parameters";
+		default: return "field or parameter";
+		}
+	}
+
+	private static String valueToText(Object value) {
+		if (value instanceof Color) {
+			return colorToString((Color) value);
+		}
+		if (value instanceof Number) {
+			double d = ((Number) value).doubleValue();
+			if (!Double.isNaN(d) && !Double.isInfinite(d) && d == Math.rint(d)
+					&& d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) {
+				return Long.toString((long) d);
+			}
+		}
+		return String.valueOf(value);
+	}
+
+	private static void apply(String componentName, String operation, Object value) {
+		ComponentsInterface c = getComponent(componentName);
+		if (c == null) {
+			error("unknown component '" + componentName + "'");
+			return;
+		}
+		Property prop = findProperty(c, operation);
+		if (prop != null) {
+			prop.set(c, value);
+		}
+	}
+
+	private static boolean isGetterCall(String componentName, String operation) {
+		ComponentsInterface c = getComponent(componentName);
+		if (c == null) {
+			error("unknown component '" + componentName + "'");
+			return false;
+		}
+		Property prop = findProperty(c, operation);
+		return prop != null && prop.getter != null;
+	}
+
+	private static Object readProperty(String componentName, String operation) {
+		ComponentsInterface c = getComponent(componentName);
+		if (c == null) {
+			error("unknown component '" + componentName + "'");
+			return null;
+		}
+		Property prop = findProperty(c, operation);
+		return prop == null ? null : prop.get(c);
+	}
+
+	private static ComponentsInterface getComponent(String name) {
+		for (ComponentsInterface c : Globals.componentList) {
+			if (name.equals(c.getName())) {
+				return c;
+			}
+		}
+		return null;
+	}
+
+	private static boolean truthy(Object value) {
+		if (value == null) {
+			return false;
+		}
+		if (value instanceof Boolean) {
+			return ((Boolean) value).booleanValue();
+		}
+		Double n = toNumber(value);
+		if (n != null) {
+			return n.doubleValue() != 0;
+		}
+		String text = asText(value);
+		return !text.isEmpty() && !"false".equalsIgnoreCase(text);
+	}
+
+	private static Double toNumber(Object value) {
+		if (value instanceof Number) {
+			return Double.valueOf(((Number) value).doubleValue());
+		}
+		if (value instanceof Boolean) {
+			return Double.valueOf(((Boolean) value).booleanValue() ? 1 : 0);
+		}
+		if (value instanceof String) {
+			try {
+				return Double.valueOf(((String) value).trim());
+			} catch (NumberFormatException e) {
+				return null;
+			}
+		}
+		return null;
+	}
+
+	private static boolean eq(Object a, Object b) {
+		if (a == null || b == null) {
+			return a == b;
+		}
+		Double na = toNumber(a);
+		Double nb = toNumber(b);
+		if (na != null && nb != null) {
+			return na.doubleValue() == nb.doubleValue();
+		}
+		if (a instanceof Color || b instanceof Color) {
+			Color ca = a instanceof Color ? (Color) a : parseColor(String.valueOf(a));
+			Color cb = b instanceof Color ? (Color) b : parseColor(String.valueOf(b));
+			if (ca != null && cb != null) {
+				return ca.getRGB() == cb.getRGB();
+			}
+		}
+		return asText(a).equals(asText(b));
+	}
+
+	private static Integer compare(Object a, Object b) {
+		Double na = toNumber(a);
+		Double nb = toNumber(b);
+		if (na != null && nb != null) {
+			return Double.compare(na.doubleValue(), nb.doubleValue());
+		}
+		if (a instanceof String && b instanceof String) {
+			return ((String) a).compareTo((String) b);
+		}
+		error("cannot compare '" + asText(a) + "' and '" + asText(b) + "'");
+		return null;
+	}
+
+	private static boolean compareResult(int cmp, String op) {
+		switch (op) {
+		case "<": return cmp < 0;
+		case "<=": return cmp <= 0;
+		case ">": return cmp > 0;
+		case ">=": return cmp >= 0;
+		default: return false;
+		}
+	}
+
+	private static Object add(Object a, Object b) {
+		if (a instanceof String || b instanceof String) {
+			return asText(a) + asText(b);
+		}
+		return arithmetic(a, b, "+");
+	}
+
+	private static Object arithmetic(Object a, Object b, String op) {
+		Double na = toNumber(a);
+		Double nb = toNumber(b);
+		if (na == null || nb == null) {
+			error("expected numbers for '" + op + "', got '" + asText(a) + "' and '" + asText(b) + "'");
+			return null;
+		}
+		double x = na.doubleValue();
+		double y = nb.doubleValue();
+		switch (op) {
+		case "+": return Double.valueOf(x + y);
+		case "-": return Double.valueOf(x - y);
+		case "*": return Double.valueOf(x * y);
+		case "/":
+			if (y == 0) {
+				error("division by zero");
+				return null;
+			}
+			return Double.valueOf(x / y);
+		default: return null;
+		}
+	}
+
+	private static String asText(Object value) {
+		if (value instanceof Color) {
+			return colorToString((Color) value);
+		}
+		return String.valueOf(value);
+	}
+
+	private static Object convert(Object value, Class<?> type, String propertyName) {
+		if (type == Color.class) {
+			return toColor(value, propertyName);
+		}
+		if (type == String.class) {
+			return asText(value);
+		}
+		if (type == boolean.class || type == Boolean.class) {
+			return Boolean.valueOf(truthy(value));
+		}
+		Double n = toNumber(value);
+		if (n == null) {
+			error("expected number for '" + propertyName + "', got '" + value + "'");
+			return null;
+		}
+		if (type == int.class || type == Integer.class) {
+			return Integer.valueOf(n.intValue());
+		}
+		if (type == long.class || type == Long.class) {
+			return Long.valueOf(n.longValue());
+		}
+		if (type == float.class || type == Float.class) {
+			return Float.valueOf(n.floatValue());
+		}
+		if (type == double.class || type == Double.class) {
+			return n;
+		}
+		return null;
+	}
+
+	private static Color toColor(Object value, String propertyName) {
+		if (value instanceof Color) {
+			return (Color) value;
+		}
+		Color color = parseColor(String.valueOf(value));
+		if (color == null) {
+			error("invalid color '" + value + "' for '" + propertyName
+					+ "' (use #RRGGBB, #RRGGBBAA, R,G,B[,A] or a color name)");
+		}
+		return color;
+	}
+
+	private static Color parseColor(String text) {
+		if (text == null) {
+			return null;
+		}
+		String s = text.trim();
+		Color named = namedColor(s);
+		if (named != null) {
+			return named;
+		}
+		if (s.startsWith("#")) {
+			s = s.substring(1);
+		}
+		if (s.matches("[0-9a-fA-F]{6}|[0-9a-fA-F]{8}")) {
+			int rgb = (int) Long.parseLong(s, 16);
+			return s.length() == 8 ? new Color(rgb, true) : new Color(rgb);
+		}
+		if (s.matches("\\d{1,3},\\s*\\d{1,3},\\s*\\d{1,3}(\\s*,\\s*\\d{1,3})?")) {
+			String[] parts = s.split(",");
+			int r = Integer.parseInt(parts[0].trim());
+			int g = Integer.parseInt(parts[1].trim());
+			int b = Integer.parseInt(parts[2].trim());
+			int a = parts.length > 3 ? Integer.parseInt(parts[3].trim()) : 255;
+			if (r <= 255 && g <= 255 && b <= 255 && a <= 255) {
+				return new Color(r, g, b, a);
+			}
+		}
+		return null;
+	}
+
+	private static Color namedColor(String text) {
+		switch (text.toLowerCase(Locale.ROOT)) {
+		case "black": return Color.BLACK;
+		case "white": return Color.WHITE;
+		case "red": return Color.RED;
+		case "green": return Color.GREEN;
+		case "blue": return Color.BLUE;
+		case "yellow": return Color.YELLOW;
+		case "cyan": return Color.CYAN;
+		case "magenta": return Color.MAGENTA;
+		case "orange": return Color.ORANGE;
+		case "pink": return Color.PINK;
+		case "gray":
+		case "grey": return Color.GRAY;
+		case "lightgray":
+		case "lightgrey": return Color.LIGHT_GRAY;
+		case "darkgray":
+		case "darkgrey": return Color.DARK_GRAY;
+		default: return null;
+		}
+	}
+
+	private static String colorToString(Color c) {
+		if (c.getAlpha() == 255) {
+			return String.format(Locale.ROOT, "#%02X%02X%02X",
+					Integer.valueOf(c.getRed()), Integer.valueOf(c.getGreen()), Integer.valueOf(c.getBlue()));
+		}
+		return String.format(Locale.ROOT, "#%02X%02X%02X%02X",
+				Integer.valueOf(c.getRed()), Integer.valueOf(c.getGreen()),
+				Integer.valueOf(c.getBlue()), Integer.valueOf(c.getAlpha()));
+	}
+
+	private static List<Token> tokenize(String code) {
+		List<Token> tokens = new ArrayList<Token>();
+		int i = 0;
+		while (i < code.length()) {
+			char c = code.charAt(i);
+			if (Character.isWhitespace(c)) {
+				i++;
+				continue;
+			}
+			if (c == '/' && i + 1 < code.length() && code.charAt(i + 1) == '/') {
+				i += 2;
+				while (i < code.length() && code.charAt(i) != '\n' && code.charAt(i) != '\r') {
+					i++;
+				}
+				continue;
+			}
+			if (c == '"' || c == '\'') {
+				char quote = c;
+				StringBuilder sb = new StringBuilder();
+				i++;
+				boolean closed = false;
+				while (i < code.length()) {
+					char s = code.charAt(i++);
+					if (s == quote) {
+						closed = true;
+						break;
+					}
+					if (s == '\\' && i < code.length()) {
+						char esc = code.charAt(i++);
+						switch (esc) {
+						case 'n': sb.append('\n'); break;
+						case 'r': sb.append('\r'); break;
+						case 't': sb.append('\t'); break;
+						case '\\': sb.append('\\'); break;
+						case '"': sb.append('"'); break;
+						case '\'': sb.append('\''); break;
+						default: sb.append('\\').append(esc); break;
+						}
+					} else {
+						sb.append(s);
+					}
+				}
+				if (!closed) {
+					error("unterminated string literal");
+				}
+				tokens.add(new Token(TokenType.STRING, sb.toString()));
+				continue;
+			}
+			if (c == '#') {
+				int start = i++;
+				while (i < code.length() && wordAllowedChar(code.charAt(i))) {
+					i++;
+				}
+				tokens.add(new Token(TokenType.STRING, code.substring(start, i)));
+				continue;
+			}
+			if (wordStartAllowedChar(c)) {
+				int start = i++;
+				while (i < code.length() && wordAllowedChar(code.charAt(i))) {
+					i++;
+				}
+				tokens.add(new Token(TokenType.WORD, code.substring(start, i)));
+				continue;
+			}
+			if (Character.isDigit(c)) {
+				int start = i++;
+				while (i < code.length() && Character.isDigit(code.charAt(i))) {
+					i++;
+				}
+				if (i + 1 < code.length() && code.charAt(i) == '.'
+						&& Character.isDigit(code.charAt(i + 1))) {
+					i++;
+					while (i < code.length() && Character.isDigit(code.charAt(i))) {
+						i++;
+					}
+				}
+				tokens.add(new Token(TokenType.NUMBER, code.substring(start, i)));
+				continue;
+			}
+			String two = i + 1 < code.length() ? code.substring(i, i + 2) : "";
+			if ("==".equals(two) || "!=".equals(two) || "<=".equals(two)
+					|| ">=".equals(two) || "&&".equals(two) || "||".equals(two)) {
+				tokens.add(new Token(TokenType.SYMBOL, two));
+				i += 2;
+				continue;
+			}
+			tokens.add(new Token(TokenType.SYMBOL, String.valueOf(c)));
+			i++;
+		}
+		return tokens;
+	}
+
 	private static boolean wordAllowedChar(char c) {
-		return ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_');
+		return ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')
+				|| (c >= 'a' && c <= 'z') || c == '_');
 	}
 
 	private static boolean wordStartAllowedChar(char c) {
 		return ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'));
-	}
-	private static ComponentsInterface getComponent(String name) {
-		for(ComponentsInterface c: Globals.componentList){
-			if (name.equals(c.getName())){
-			   return c;
-			}
-		}
-		return null;
 	}
 }

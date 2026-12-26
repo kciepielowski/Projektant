@@ -28,8 +28,10 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.Properties;
 import java.util.ResourceBundle;
 
@@ -53,6 +55,7 @@ import org.xml.sax.SAXException;
 
 import projektant.component.helpers.ComponentsInterface;
 import projektant.component.helpers.ZIndexComparator;
+import projektant.enums.BandType;
 import projektant.enums.Directions;
 import projektant.enums.MouseMode;
 import projektant.listeners.MouseCheck;
@@ -85,11 +88,7 @@ public class Globals {
 	/**
 	 * Selection List
 	 */
-	public static List<ComponentsInterface> selectionList;
-	/**
-	 * System clipboard object
-	 */
-	protected static Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+	public static List<ComponentsInterface> selectionList = new ArrayList<ComponentsInterface>();
 	/**
 	 * Resource to main translation file for .getString function
 	 */
@@ -315,6 +314,19 @@ public class Globals {
 			PMainWindow.addBand(Integer.parseInt(height), type);
 			bandPointer.setFromNode(node);
 		}
+		for (Band b : new ArrayList<Band>(bandList)) {
+			String fatherName = b.getFatherBandName();
+			if (fatherName != null && !fatherName.isEmpty()) {
+				for (Band candidate : bandList) {
+					if (candidate != b && candidate.getName().equals(fatherName)) {
+						b.setFatherBand(candidate);
+						break;
+					}
+				}
+			}
+			b.setFatherBandName(null);
+		}
+		orderBands();
 	}
 	@SuppressWarnings("unchecked")
 	public static void parseDocToComponents(Document doc, boolean setZorder, boolean select) {
@@ -433,13 +445,92 @@ public class Globals {
 		Globals.content.setSelectionRectangle(r);
 		Globals.page.setSelectionRectangle(r);
 	}
+	/**
+	 * Restores the required band order and Y coordinates: report header with its
+	 * child chain first, then page header with its child chain, normal bands with
+	 * their child chains, page footer with its child chain and finally report
+	 * footer with its child chain.
+	 */
+	public static void orderBands() {
+		if (bandList.isEmpty()) {
+			return;
+		}
+		List<Band> ordered = new ArrayList<Band>();
+		Set<Band> used = new HashSet<Band>();
+		appendBandChain(headerBand, ordered, used);
+		appendBandChain(pageHeaderBand, ordered, used);
+		List<Band> tail = new ArrayList<Band>();
+		Set<Band> tailUsed = new HashSet<Band>();
+		appendBandChain(pageFooterBand, tail, tailUsed);
+		appendBandChain(footerBand, tail, tailUsed);
+		used.addAll(tailUsed);
+
+		List<Band> remaining = new ArrayList<Band>(bandList);
+		remaining.removeAll(used);
+		boolean progress = true;
+		while (progress && !remaining.isEmpty()) {
+			progress = false;
+			for (int i = 0; i < remaining.size(); i++) {
+				Band b = remaining.get(i);
+				Band father = b.getFatherBand();
+				if (father == null || used.contains(father)) {
+					remaining.remove(i);
+					appendBandChain(b, ordered, used);
+					progress = true;
+					break;
+				}
+			}
+		}
+		// Keep orphaned child bands (or cyclic links) in their original order.
+		for (Band b : remaining) {
+			if (used.add(b)) {
+				ordered.add(b);
+			}
+		}
+		ordered.addAll(tail);
+
+		relayoutBands(ordered);
+	}
+	/** Returns the direct child band attached to the given father, or null. */
+	public static Band getChildBand(Band b) {
+		Band child = b == null ? null : b.getChildBand();
+		if (child != null && child.getBandTypeEnum() == BandType.CHILD
+				&& child.getFatherBand() == b && bandList.contains(child)) {
+			return child;
+		}
+		return null;
+	}
+	private static void appendBandChain(Band root, List<Band> ordered, Set<Band> used) {
+		Band current = root;
+		while (current != null && bandList.contains(current) && used.add(current)) {
+			ordered.add(current);
+			current = getChildBand(current);
+		}
+	}
+	private static void relayoutBands(List<Band> ordered) {
+		int y = 0;
+		for (Band b : ordered) {
+			int delta = y - b.getY();
+			if (delta != 0) {
+				b.setY(y);
+				for (ComponentsInterface c : b.componentsList) {
+					c.setY(c.getY() + delta);
+				}
+			}
+			y += b.getHeight();
+		}
+		bandList.clear();
+		bandList.addAll(ordered);
+		if (content != null) {
+			content.repaint();
+		}
+	}
 	public static void moveBand(Band band, int index) {
 		int bandY = 0;
-		bandPointer = band;
-		int height = bandPointer.getHeight();
-		int orgY = bandPointer.getY();
+		int height = band.getHeight();
+		int orgY = band.getY();
 		int orgIndex = bandList.indexOf(band);
-		List<ComponentsInterface> bandComponents = bandPointer.componentsList.subList(0, bandPointer.componentsList.size());
+		List<ComponentsInterface> bandComponents = band.componentsList.subList(0, band.componentsList.size());
 		int CurIndex = 0;
 		int targetIndex = index;
 		for (Band b : bandList) {
@@ -459,16 +550,16 @@ public class Globals {
 			}
 			CurIndex++;
 		}
-		bandPointer.setBounds(0, bandY, page.getWidth(), height);
+		band.setBounds(0, bandY, page.getWidth(), height);
 		for (ComponentsInterface l : bandComponents) {
 			int y = l.getY();
 			l.setY(y - orgY + bandY);
 		}
 		bandList.remove(orgIndex);
 		if (targetIndex > bandList.size()) {
-		    bandList.add(bandPointer);
+		    bandList.add(band);
 		} else {
-		    bandList.add(targetIndex, bandPointer);
+		    bandList.add(targetIndex, band);
 		}
 	}
 }

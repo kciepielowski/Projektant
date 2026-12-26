@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import javax.swing.SwingUtilities;
+
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -23,6 +25,7 @@ public class Band extends ExtPanel {
 	private String code;
 	private Band fatherBand;
 	private Band childBand;
+	private String fatherBandName;
 	private BandType bandType;
 	public List<ComponentsInterface> componentsList = new ArrayList<ComponentsInterface>();
 	public Band() {
@@ -55,6 +58,11 @@ public class Band extends ExtPanel {
 			root.setAttribute("Name", getName());
 			root.setAttribute("Height", Integer.toString(getHeight()));
 			root.setAttribute("Type", getBandTypeXML());
+			if (fatherBand != null) {
+				root.setAttribute("Father", fatherBand.getName());
+			} else if (fatherBandName != null && !fatherBandName.isEmpty()) {
+				root.setAttribute("Father", fatherBandName);
+			}
 			root.setTextContent(sql);
 			return root;
 		} catch (Exception e) {
@@ -102,113 +110,82 @@ public class Band extends ExtPanel {
 	};
 	public void setBandType(BandType bandType) {
 		BandType oldBandType = this.bandType;
+		if (bandType != BandType.CHILD) {
+			setFatherBand(null);
+		}
 		this.bandType = bandType;
 		processSpecialBandTypes(bandType);
 		switch (bandType) {
 		case CHILD:
+			if (fatherBand == null) {
+				attachDefaultFather();
+			}
 			break;
 		case FOOTER:
-			if(Globals.footerBand != null) {
-				if(Globals.footerBand == this) {
-					break;
-				}
-			}
-			setFatherBand(null);
-			if (Globals.footerBand != null) {
-				Globals.footerBand.setBandType(BandType.NORMAL);
-			}else {
-				if(Globals.pageFooterBand != null) {
-					if(Globals.pageFooterBand == this) {
-						Globals.footerBand = this;
-						break;
-					}
-				}
-			}
+			demoteSpecialBand(Globals.footerBand);
 			Globals.footerBand = this;
-			Globals.moveBand(this, Globals.bandList.size());
 			break;
 		case HEADER:
-			if(Globals.headerBand != null) {
-				if(Globals.headerBand == this) {
-					break;
-				}
-			}
-			setFatherBand(null);
-			if (Globals.headerBand != null) {
-				Globals.headerBand.setBandType(BandType.NORMAL);
-			} else {
-				if(Globals.pageHeaderBand != null) {
-					if(Globals.pageHeaderBand == this) {
-						Globals.headerBand = this;
-						break;
-					}
-				}
-			}
+			demoteSpecialBand(Globals.headerBand);
 			Globals.headerBand = this;
-			Globals.moveBand(this, 0);
-			break;
-		case NORMAL:
-			setFatherBand(null);
 			break;
 		case PAGEF:
-			if(Globals.pageFooterBand != null) {
-				if(Globals.pageFooterBand == this) {
-					break;
-				}
-			}
-			setFatherBand(null);
-			if (Globals.pageFooterBand != null) {
-				Globals.pageFooterBand.setBandType(BandType.NORMAL);
-			}
-			if (Globals.footerBand != null) {
-				if (Globals.footerBand != this) {
-					Globals.moveBand(this, Globals.bandList.indexOf(Globals.footerBand)-1);
-				}
-			}else {
-				Globals.moveBand(this, Globals.bandList.size());
-			}
+			demoteSpecialBand(Globals.pageFooterBand);
 			Globals.pageFooterBand = this;
 			break;
 		case PAGEH:
-			if(Globals.pageHeaderBand != null) {
-				if(Globals.pageHeaderBand == this) {
-					break;
-				}
-			}
-			setFatherBand(null);
-			if (Globals.pageHeaderBand != null) {
-				Globals.pageHeaderBand.setBandType(BandType.NORMAL);
-			}
-			if (Globals.headerBand != null) {
-				if (Globals.headerBand != this) {
-					Globals.moveBand(this, 1);
-				}
-			}else {
-				Globals.moveBand(this, 0);
-			}
+			demoteSpecialBand(Globals.pageHeaderBand);
 			Globals.pageHeaderBand = this;
 			break;
+		case NORMAL:
 		default:
 			break;
 		}
 		if (oldBandType != bandType) {
 			switch (oldBandType) {
 			case HEADER:
-				Globals.headerBand = null;
+				if (Globals.headerBand == this) Globals.headerBand = null;
 				break;
 			case FOOTER:
-				Globals.footerBand = null;
+				if (Globals.footerBand == this) Globals.footerBand = null;
 				break;
 			case PAGEH:
-				Globals.pageHeaderBand = null;
+				if (Globals.pageHeaderBand == this) Globals.pageHeaderBand = null;
 				break;
 			case PAGEF:
-				Globals.pageFooterBand = null;
+				if (Globals.pageFooterBand == this) Globals.pageFooterBand = null;
 				break;
 			default:
 				break;
 			}
 		}
+		Globals.orderBands();
+	}
+	private void demoteSpecialBand(Band previous) {
+		if (previous != null && previous != this) {
+			previous.bandType = BandType.NORMAL;
+		}
+	}
+	private void attachDefaultFather() {
+		int index = Globals.bandList.indexOf(this);
+		for (int i = index - 1; i >= 0; i--) {
+			Band candidate = Globals.bandList.get(i);
+			if (!candidate.isDescendantOf(this)) {
+				setFatherBand(candidate);
+				return;
+			}
+		}
+	}
+	/** True when this band is a child (directly or transitively) of the given band. */
+	public boolean isDescendantOf(Band ancestor) {
+		Band current = fatherBand;
+		while (current != null) {
+			if (current == ancestor) {
+				return true;
+			}
+			current = current.fatherBand;
+		}
+		return false;
 	}
 	private void processSpecialBandTypes(BandType bandType) {
 		if(Globals.headerBand != null && bandType != BandType.HEADER) {
@@ -244,10 +221,42 @@ public class Band extends ExtPanel {
 		this.name = text;
 	}
 	public void setFatherBand(Band fatherBand) {
-		if (fatherBand != null) {
-			this.fatherBand.setChildBand(null);
+		if (this.bandType != BandType.CHILD || fatherBand == this
+				|| (fatherBand != null && fatherBand.isDescendantOf(this))) {
+			return;
+		}
+		if (this.fatherBand == fatherBand) {
+			return;
+		}
+		Band oldFather = this.fatherBand;
+		this.fatherBand = null;
+		if (oldFather != null && oldFather.childBand == this) {
+			oldFather.childBand = null;
 		}
 		this.fatherBand = fatherBand;
+		if (fatherBand != null) {
+			Band oldChild = fatherBand.childBand;
+			if (oldChild != null && oldChild != this) {
+				oldChild.fatherBand = null;
+			}
+			fatherBand.childBand = this;
+			Globals.orderBands();
+		}
+	}
+	public void setFatherBandByName(String name) {
+		Band father = null;
+		if (name != null && !name.isEmpty() && !Globals.trans.getString("NONE").equals(name)) {
+			for (Band b : Globals.bandList) {
+				if (b.getName().equals(name)) {
+					father = b;
+					break;
+				}
+			}
+		}
+		setFatherBand(father);
+		if (PMainWindow.propertiesPanel != null) {
+			SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
+		}
 	}
 	public void setFromNode(Node node) {
 		Node nameNode = node.getAttributes().getNamedItem("Name");
@@ -259,7 +268,17 @@ public class Band extends ExtPanel {
 		if (heightNode != null) {
 			setHeight(Integer.parseInt(heightNode.getNodeValue()));
 		}
+		Node fatherNode = node.getAttributes().getNamedItem("Father");
+		if (fatherNode != null) {
+			this.fatherBandName = fatherNode.getNodeValue();
+		}
 		this.sql = node.getTextContent();
+	}
+	public String getFatherBandName() {
+		return fatherBandName;
+	}
+	public void setFatherBandName(String fatherBandName) {
+		this.fatherBandName = fatherBandName;
 	}
 	public void setHeight(int h) {
 		int bY = getY();
@@ -285,7 +304,9 @@ public class Band extends ExtPanel {
 				c.setY(cY + bHchange);
 			}
 		}
-		PMainWindow.scrollPanel.repaint();
+		if (PMainWindow.scrollPanel != null) {
+			PMainWindow.scrollPanel.repaint();
+		}
 	}
 	public void setName(String n) {
 		name = n;
@@ -304,6 +325,9 @@ public class Band extends ExtPanel {
 			for (BandType bt : BandType.values()) {
 				if(Globals.trans.getString(bt.name()).equals(bandType)){
 					setBandType(bt);
+					if (PMainWindow.propertiesPanel != null) {
+						SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
+					}
 					break;
 				}
 			}
@@ -329,7 +353,29 @@ public class Band extends ExtPanel {
 		return childBand;
 	}
 	public void setChildBand(Band childBand) {
-		this.childBand = childBand;
+		if (childBand == null) {
+			if (this.childBand != null && this.childBand.fatherBand == this) {
+				this.childBand.fatherBand = null;
+			}
+			this.childBand = null;
+		} else if (childBand != this && childBand.getBandTypeEnum() == BandType.CHILD) {
+			childBand.setFatherBand(this);
+		}
+	}
+	public void setChildBandByName(String name) {
+		Band child = null;
+		if (name != null && !name.isEmpty() && !Globals.trans.getString("NONE").equals(name)) {
+			for (Band b : Globals.bandList) {
+				if (b.getName().equals(name) && b.getBandTypeEnum() == BandType.CHILD) {
+					child = b;
+					break;
+				}
+			}
+		}
+		setChildBand(child);
+		if (PMainWindow.propertiesPanel != null) {
+			SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
+		}
 	}
 	public String getCode() {
 		return code;

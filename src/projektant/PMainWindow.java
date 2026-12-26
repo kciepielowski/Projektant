@@ -6,6 +6,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.EventQueue;
 import java.awt.FlowLayout;
+import java.awt.GraphicsEnvironment;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.lang.reflect.InvocationTargetException;
@@ -39,7 +40,9 @@ import projektant.enums.MouseMode;
 import projektant.listeners.KeyCheck;
 import projektant.listeners.MouseCheck;
 import projektant.services.AppProperties;
+import projektant.services.DataService;
 import projektant.services.FilesService;
+import projektant.services.ReportPrintService;
 import projektant.windows.ComponentsListWindow;
 import projektant.windows.PageSettingsWindow;
 import projektant.windows.ParametersWindow;
@@ -97,6 +100,7 @@ public class PMainWindow extends JFrame {
 		Globals.content.add(Globals.bandPointer, 0);
 		Globals.bandPointer.setBounds(0, bandY, Globals.page.getWidth(), height);
 		Globals.bandPointer.setBandTypeXML(type);
+		Globals.orderBands();
 		Globals.setPages(false);
 	}
 	public static void addBandAfter(int height, Band b) {
@@ -130,9 +134,49 @@ public class PMainWindow extends JFrame {
 		}
 	}
 	/**
-	 * Launch the application.
+	 * Launch the application, or print a report when called with
+	 * {@code <report.zrpt> <printer name>} (optionally prefixed with {@code --print}).
+	 * Additional {@code name=value} (or {@code name = value}) arguments are saved
+	 * to {@link DataService#Parameters}.
 	 */
 	public static void main(String[] args) {
+		String reportFile = null;
+		String printerName = null;
+		int paramStart = 0;
+		if (args.length > 0 && "--print".equalsIgnoreCase(args[0])) {
+			if (args.length < 3) {
+				printUsageAndExit();
+				return;
+			}
+			reportFile = args[1];
+			printerName = args[2];
+			paramStart = 3;
+		} else if (args.length >= 2 && !looksLikeParameter(args[0]) && !looksLikeParameter(args[1])) {
+			reportFile = args[0];
+			printerName = args[1];
+			paramStart = 2;
+		} else if ((args.length > 0 && looksLikeParameter(args[0])) || args.length == 0) {
+			paramStart = 0;
+		} else {
+			printUsageAndExit();
+			return;
+		}
+		if (!parseCommandLineParameters(args, paramStart)) {
+			printUsageAndExit();
+			return;
+		}
+		if (reportFile != null) {
+			System.setProperty("java.awt.headless", "true");
+			try {
+				ReportPrintService.printReport(reportFile, printerName);
+			} catch (Exception e) {
+				System.err.println("Print failed: " + e.getMessage());
+				e.printStackTrace();
+				System.exit(1);
+			}
+			System.exit(0);
+			return;
+		}
 		EventQueue.invokeLater(new Runnable() {
 			public void run() {
 				try {
@@ -144,6 +188,89 @@ public class PMainWindow extends JFrame {
 				}
 			}
 		});
+	}
+	private static void printUsageAndExit() {
+		System.err.println("Usage: java projektant.PMainWindow [<report.zrpt> <printer name> | --print <report.zrpt> <printer name>] [param=value ...]");
+		System.exit(2);
+	}
+	private static boolean looksLikeParameter(String arg) {
+		return arg.contains("=") || arg.startsWith("--");
+	}
+	private static String stripParamPrefix(String name) {
+		String result = name.trim();
+		if (result.startsWith("--")) {
+			result = result.substring(2).trim();
+		}
+		return result;
+	}
+	private static boolean parseCommandLineParameters(String[] args, int start) {
+		int i = start;
+		while (i < args.length) {
+			int eq = args[i].indexOf('=');
+			if (eq >= 0) {
+				String name = stripParamPrefix(args[i].substring(0, eq));
+				String value = args[i].substring(eq + 1).trim();
+				if (value.isEmpty() && i + 1 < args.length && !looksLikeParameter(args[i + 1])) {
+					value = args[++i].trim();
+				}
+				if (name.isEmpty()) {
+					return false;
+				}
+				DataService.setParameter(name, value);
+			} else {
+				String name = stripParamPrefix(args[i]);
+				if (name.isEmpty() || i + 1 >= args.length || !"=".equals(args[i + 1].trim())) {
+					return false;
+				}
+				i += 2;
+				StringBuilder value = new StringBuilder();
+				while (i < args.length && !looksLikeParameter(args[i])) {
+					if (value.length() > 0) {
+						value.append(' ');
+					}
+					value.append(args[i]);
+					i++;
+				}
+				DataService.setParameter(name, value.toString().trim());
+				continue;
+			}
+			i++;
+		}
+		return true;
+	}
+	public static void refreshPropertiesPanel() {
+		if (propertiesPanel == null) {
+			return;
+		}
+		try {
+			PropertiesPanel.setPropertiesPanel();
+		} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
+			e.printStackTrace();
+		}
+	}
+	public static void applyLocale() {
+		String lang = AppProperties.properties.getProperty("LANG");
+		if(lang != null) {
+			switch(lang.toUpperCase()) {
+			case "PL":
+				Globals.lang = new Locale("pl", "PL");
+				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+				Locale.setDefault(Locale.forLanguageTag("PL"));
+				if (!GraphicsEnvironment.isHeadless()) {
+					JFileChooser.setDefaultLocale(new Locale("Polish", "Poland"));
+				}
+				break;
+			case "EN":
+			default:
+				Globals.lang = new Locale("en", "EN");
+				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+				Locale.setDefault(Locale.ENGLISH);
+				if (!GraphicsEnvironment.isHeadless()) {
+					JFileChooser.setDefaultLocale(Locale.ENGLISH);
+				}
+				break;
+			}
+		}
 	}
 
 	protected JLayeredPane menu, upperMenu;
@@ -158,24 +285,7 @@ public class PMainWindow extends JFrame {
 		Globals.page = new ExtPanel();
 		scrollPanel = new JScrollPane();
 		AppProperties.readProperties();
-		String lang = AppProperties.properties.getProperty("LANG");
-		if(lang != null) {
-			switch(lang.toUpperCase()) {
-			case "PL":
-				Globals.lang = new Locale("pl", "PL");
-				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
-				Locale.setDefault(Locale.forLanguageTag("PL"));
-				JFileChooser.setDefaultLocale(new Locale("Polish", "Poland"));
-				break;
-			case "EN":
-			default:
-				Globals.lang = new Locale("en", "EN");
-				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
-				Locale.setDefault(Locale.ENGLISH);
-				JFileChooser.setDefaultLocale(Locale.ENGLISH);
-				break;
-			}
-		}
+		applyLocale();
 		createMenuBar();
 		setFocusable(true);
 		Globals.content.setFocusable(true);

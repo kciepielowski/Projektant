@@ -22,7 +22,7 @@ public class AppProperties {
 							field.Value = (String) v;
 							boolean newOne = true;
 		            		for (DBField param : DataService.Parameters) {
-		            			if(param.Name.equals(k)) {
+		            			if(((String) k).equalsIgnoreCase(param.Name)) {
 		            				newOne = false;
 		            				break;
 		            			}
