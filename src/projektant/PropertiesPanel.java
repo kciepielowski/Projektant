@@ -29,6 +29,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextPane;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 
 import projektant.component.helpers.ComponentsInterface;
 import projektant.component.helpers.ZIndexComparator;
@@ -1120,7 +1121,15 @@ public class PropertiesPanel {
 			}
 			addControlPanelCheckBox(Globals.trans.getString("HIDDEN"), 60, Globals.TEXT_FIELD_HEIGHT, new JCheckBox(),
 					Globals.TEXT_FIELD_HEIGHT, Globals.TEXT_FIELD_HEIGHT, Globals.activeBand.isHidden(), method, true);
-			if (Globals.activeBand.getBandTypeEnum() == BandType.CHILD) {
+			if (Globals.activeBand.isGroupBand()) {
+				projektant.types.DBField column = Globals.activeBand.getGroupColumn();
+				String columnName = column != null && column.Name != null && !column.Name.isEmpty()
+						? column.Name : Globals.trans.getString("NONE");
+				JLabel info = new JLabel(Globals.trans.getString("GROUP_BY_COLUMN") + ": " + columnName);
+				info.setSize(290, Globals.TEXT_FIELD_HEIGHT);
+				info.setPreferredSize(info.getSize());
+				PMainWindow.propertiesPanel.add(info);
+			} else if (Globals.activeBand.getBandTypeEnum() == BandType.CHILD) {
 				JLabel info = new JLabel(Globals.trans.getString("CHILD_DATA_INFO"));
 				info.setSize(290, Globals.TEXT_FIELD_HEIGHT);
 				info.setPreferredSize(info.getSize());
@@ -1154,48 +1163,68 @@ public class PropertiesPanel {
 				});
 				PMainWindow.propertiesPanel.add(field);
 				if (Globals.activeBand.getBandTypeEnum() == BandType.NORMAL) {
+					Globals.ConnectToDB();
 					List<projektant.types.DBField> available = Globals.getSelectDescription(sql.getText());
 					List<String> colNames = new ArrayList<String>();
-					colNames.add(Globals.trans.getString("NONE"));
+					String none = Globals.trans.getString("NONE");
+					colNames.add(none);
 					for (projektant.types.DBField dbf : available) {
 						colNames.add(dbf.Name);
 					}
-					JLabel gl = new JLabel(Globals.trans.getString("GROUP_BY_COLUMNS"));
+					JLabel gl = new JLabel(Globals.trans.getString("GROUP_BY_COLUMN"));
 					gl.setSize(290, Globals.TEXT_FIELD_HEIGHT);
 					gl.setPreferredSize(gl.getSize());
 					gl.setHorizontalAlignment(SwingConstants.LEFT);
 					PMainWindow.propertiesPanel.add(gl);
-					java.util.List<projektant.types.DBField> selectedCols = new ArrayList<projektant.types.DBField>(Globals.activeBand.getColumns());
+					List<projektant.types.DBField> selectedCols = new ArrayList<projektant.types.DBField>(Globals.activeBand.getColumns());
 					JLayeredPane colsPane = new JLayeredPane();
 					colsPane.setLayout(new java.awt.GridLayout(0, 1, 0, 2));
-					colsPane.setPreferredSize(new java.awt.Dimension(290, Math.max(Globals.TEXT_FIELD_HEIGHT, (selectedCols.size() + 1) * (Globals.TEXT_FIELD_HEIGHT + 2))));
 					Runnable rebuild = () -> {
 						colsPane.removeAll();
 						for (int i = 0; i <= selectedCols.size(); i++) {
 							final int idx = i;
-							JComboBox<String> cb = new JComboBox<String>();
-							for (String n : colNames) cb.addItem(n);
-							if (i < selectedCols.size()) cb.setSelectedItem(selectedCols.get(i).Name);
-							else cb.setSelectedItem(Globals.trans.getString("NONE"));
+							String current = idx < selectedCols.size() ? selectedCols.get(idx).Name : none;
+							JComboBox<String> cb = new JComboBox<String>(colNames.toArray(new String[colNames.size()]));
+							cb.setSelectedItem(current);
 							cb.addActionListener(ev -> {
 								String sel = (String) cb.getSelectedItem();
-								String none = Globals.trans.getString("NONE");
-								if (sel == null || sel.equals(none)) {
-									if (idx < selectedCols.size()) selectedCols.remove(idx);
+								if (sel == null || sel.equals(current)) {
+									return;
+								}
+								if (sel.equals(none)) {
+									if (idx < selectedCols.size()) {
+										selectedCols.remove(idx);
+									}
 								} else {
+									for (int j = 0; j < selectedCols.size(); j++) {
+										if (j != idx && sel.equalsIgnoreCase(selectedCols.get(j).Name)) {
+											cb.setSelectedItem(current);
+											return;
+										}
+									}
 									projektant.types.DBField f = new projektant.types.DBField();
 									f.Name = sel;
-									for (projektant.types.DBField a : available) { if (a.Name.equals(sel)) { f.Type = a.Type; break; } }
-									if (idx < selectedCols.size()) selectedCols.set(idx, f); else selectedCols.add(f);
+									for (projektant.types.DBField a : available) {
+										if (a.Name != null && a.Name.equals(sel)) {
+											f.Type = a.Type;
+											break;
+										}
+									}
+									if (idx < selectedCols.size()) {
+										selectedCols.set(idx, f);
+									} else {
+										selectedCols.add(f);
+									}
 								}
 								Globals.activeBand.setColumns(selectedCols);
-								try { PropertiesPanel.setPropertiesPanel(); } catch (Exception ex) { ex.printStackTrace(); }
+								SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
 							});
 							cb.setSize(280, Globals.TEXT_FIELD_HEIGHT);
 							cb.setPreferredSize(cb.getSize());
 							colsPane.add(cb);
 						}
-						colsPane.setPreferredSize(new java.awt.Dimension(290, Math.max(Globals.TEXT_FIELD_HEIGHT, (selectedCols.size() + 1) * (Globals.TEXT_FIELD_HEIGHT + 2))));
+						colsPane.setPreferredSize(new java.awt.Dimension(290, Math.max(Globals.TEXT_FIELD_HEIGHT,
+								(selectedCols.size() + 1) * (Globals.TEXT_FIELD_HEIGHT + 2))));
 						colsPane.revalidate();
 						colsPane.repaint();
 						PMainWindow.propertiesPanel.revalidate();

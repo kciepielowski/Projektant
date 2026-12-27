@@ -350,35 +350,52 @@ public class ReportRenderer {
 					ResultSetMetaData resultmd = result.getMetaData();
 					boolean nextResult = false;
 					lastHeight = 0;
+					List<DBField> groupColumns = b.getColumns();
+					boolean groupingActive = !groupColumns.isEmpty();
+					int groupLevels = groupColumns.size();
+					List<List<Band>> headersByLevel = groupingActive ? groupBandsByLevel(b, BandType.GROUPH) : new ArrayList<List<Band>>();
+					List<List<Band>> footersByLevel = groupingActive ? groupBandsByLevel(b, BandType.GROUPF) : new ArrayList<List<Band>>();
 					List<String> previousGroupValues = null;
+					List<DBField> previousRowFields = null;
 					while (result.next()) {
 						saveVariableToFieldList(result, resultmd);
-						boolean groupBreak = false;
-						List<String> currentGroupValues = getGroupValues(b);
-						boolean groupingActive = !b.getColumns().isEmpty();
+						List<String> currentGroupValues = groupingActive ? getGroupValues(b) : null;
+						int changedLevel = -1;
 						if (nextResult && groupingActive) {
-							groupBreak = !Objects.equals(previousGroupValues, currentGroupValues);
+							for (int i = 0; i < groupLevels; i++) {
+								if (!Objects.equals(previousGroupValues.get(i), currentGroupValues.get(i))) {
+									changedLevel = i;
+									break;
+								}
+							}
 						}
-						if (groupBreak) {
-							YCorrection += renderGroupBands(b, BandType.GROUPF, doc, root, YCorrection, lastHeight);
+						if (changedLevel >= 0) {
+							// close groups from the innermost changed level outwards
+							List<Band> closingFooters = concatLevels(footersByLevel, groupLevels - 1, changedLevel, -1);
+							YCorrection += renderGroupBands(closingFooters, b, doc, root, YCorrection, lastHeight, previousRowFields);
 						}
 						if (nextResult) {
 							YCorrection += lastHeight;
 						}
-						int groupHHeight = (groupingActive && (!nextResult || groupBreak)) ? getGroupBandsHeight(b, BandType.GROUPH) : 0;
+						int startLevel = !nextResult ? 0 : changedLevel;
+						List<Band> openingHeaders = (groupingActive && startLevel >= 0)
+								? concatLevels(headersByLevel, startLevel, groupLevels - 1, 1) : new ArrayList<Band>();
+						int groupHHeight = totalBandHeight(openingHeaders);
 						if ((reqHeight) < (b.getY() + YCorrection + groupHHeight + totalHeight + pageFooterSize + footerSize) && special != 2) {
 							handlePageBreak(b, special);
 						}
-						if (groupingActive && (!nextResult || groupBreak)) {
-							YCorrection += renderGroupBands(b, BandType.GROUPH, doc, root, YCorrection, 0);
+						if (startLevel >= 0) {
+							YCorrection += renderGroupBands(openingHeaders, b, doc, root, YCorrection, 0, null);
 						}
 						drawBandWithChild(b, doc, root, YCorrection);
 						nextResult = true;
 						lastHeight = totalHeight;
 						previousGroupValues = currentGroupValues;
+						previousRowFields = copyFields(DataService.FieldList);
 					}
-					if (nextResult && !b.getColumns().isEmpty()) {
-						YCorrection += renderGroupBands(b, BandType.GROUPF, doc, root, YCorrection, lastHeight);
+					if (nextResult && groupingActive) {
+						List<Band> closingFooters = concatLevels(footersByLevel, groupLevels - 1, 0, -1);
+						YCorrection += renderGroupBands(closingFooters, b, doc, root, YCorrection, lastHeight, previousRowFields);
 					}
 				} finally {
 					stmt.close();
@@ -403,10 +420,12 @@ public class ReportRenderer {
 		List<String> values = new ArrayList<String>();
 		for (DBField column : b.getColumns()) {
 			String value = null;
-			for (DBField field : DataService.FieldList) {
-				if (field.Name != null && field.Name.equalsIgnoreCase(column.Name)) {
-					value = field.Value;
-					break;
+			if (column.Name != null) {
+				for (DBField field : DataService.FieldList) {
+					if (field.Name != null && field.Name.equalsIgnoreCase(column.Name)) {
+						value = field.Value;
+						break;
+					}
 				}
 			}
 			values.add(value);
@@ -414,26 +433,85 @@ public class ReportRenderer {
 		return values;
 	}
 
-	private int getGroupBandsHeight(Band owner, BandType type) {
-		int total = 0;
-		for (Band groupBand : Globals.bandList) {
-			if (groupBand.getBandTypeEnum() == type && groupBand.getFatherBand() == owner && !groupBand.isHidden()) {
-				total += groupBand.getHeight();
+	/** Groups the visible header/footer bands of the owner by their grouping column (i.e. group level). */
+	private List<List<Band>> groupBandsByLevel(Band owner, BandType type) {
+		List<DBField> columns = owner.getColumns();
+		List<Band> available = new ArrayList<Band>();
+		for (Band groupBand : Globals.getOrderedGroupBands(owner, type)) {
+			if (!groupBand.isHidden()) {
+				available.add(groupBand);
 			}
+		}
+		List<List<Band>> byLevel = new ArrayList<List<Band>>();
+		for (DBField column : columns) {
+			List<Band> levelBands = new ArrayList<Band>();
+			for (Band groupBand : new ArrayList<Band>(available)) {
+				DBField bandColumn = groupBand.getGroupColumn();
+				if (bandColumn != null && column.Name != null && column.Name.equalsIgnoreCase(bandColumn.Name)) {
+					levelBands.add(groupBand);
+					available.remove(groupBand);
+				}
+			}
+			if (levelBands.isEmpty() && !available.isEmpty()) {
+				levelBands.add(available.remove(0));
+			}
+			byLevel.add(levelBands);
+		}
+		return byLevel;
+	}
+
+	private List<Band> concatLevels(List<List<Band>> byLevel, int from, int to, int step) {
+		List<Band> flat = new ArrayList<Band>();
+		for (int i = from; step > 0 ? i <= to : i >= to; i += step) {
+			if (i >= 0 && i < byLevel.size()) {
+				flat.addAll(byLevel.get(i));
+			}
+		}
+		return flat;
+	}
+
+	private int totalBandHeight(List<Band> bands) {
+		int total = 0;
+		for (Band b : bands) {
+			total += b.getHeight();
 		}
 		return total;
 	}
 
-	private int renderGroupBands(Band owner, BandType type, Document doc, Element root, int baseYCorrection, int extraOffset) {
-		int renderedHeight = 0;
-		for (Band groupBand : Globals.bandList) {
-			if (groupBand.getBandTypeEnum() == type && groupBand.getFatherBand() == owner && !groupBand.isHidden()) {
+	private List<DBField> copyFields(List<DBField> fields) {
+		List<DBField> copy = new ArrayList<DBField>();
+		for (DBField field : fields) {
+			DBField item = new DBField();
+			item.Name = field.Name;
+			item.Type = field.Type;
+			item.Value = field.Value;
+			copy.add(item);
+		}
+		return copy;
+	}
+
+	/** Renders the given group bands; footers use the last row of the ending group for substitutions. */
+	private int renderGroupBands(List<Band> bands, Band owner, Document doc, Element root, int baseYCorrection,
+			int extraOffset, List<DBField> footerFields) {
+		List<DBField> saved = footerFields == null ? null : copyFields(DataService.FieldList);
+		try {
+			if (footerFields != null) {
+				DataService.FieldList.clear();
+				DataService.FieldList.addAll(copyFields(footerFields));
+			}
+			int renderedHeight = 0;
+			for (Band groupBand : bands) {
 				int groupYCorrection = baseYCorrection + owner.getY() + extraOffset + renderedHeight - groupBand.getY();
 				drawComponents(groupBand, doc, root, groupYCorrection);
 				renderedHeight += groupBand.getHeight();
 			}
+			return renderedHeight;
+		} finally {
+			if (saved != null) {
+				DataService.FieldList.clear();
+				DataService.FieldList.addAll(saved);
+			}
 		}
-		return renderedHeight;
 	}
 
 	private boolean BandToSkip(Band b) {

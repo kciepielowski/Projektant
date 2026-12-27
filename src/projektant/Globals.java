@@ -28,6 +28,7 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +37,7 @@ import java.util.Properties;
 import java.util.ResourceBundle;
 
 import javax.swing.BorderFactory;
+import javax.swing.SwingUtilities;
 import javax.swing.border.Border;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -538,11 +540,168 @@ public class Globals {
 	}
 
 	private static void appendGroupBands(Band owner, BandType type, List<Band> ordered, Set<Band> used) {
-		for (Band b : bandList) {
-			if (b.getBandTypeEnum() == type && b.getFatherBand() == owner && used.add(b)) {
+		for (Band b : getOrderedGroupBands(owner, type)) {
+			if (used.add(b)) {
 				ordered.add(b);
 			}
 		}
+	}
+	/**
+	 * Returns the grouping header/footer bands of the given owner ordered by grouping level:
+	 * headers outer -> inner, footers inner -> outer (matching the preview order).
+	 */
+	public static List<Band> getOrderedGroupBands(Band owner, BandType type) {
+		List<Band> attached = new ArrayList<Band>();
+		if (owner != null) {
+			for (Band b : bandList) {
+				if (b.getBandTypeEnum() == type && b.getFatherBand() == owner) {
+					attached.add(b);
+				}
+			}
+		}
+		List<Band> ordered = new ArrayList<Band>();
+		List<DBField> cols = owner == null ? new ArrayList<DBField>() : owner.getColumns();
+		for (DBField col : cols) {
+			for (Band b : new ArrayList<Band>(attached)) {
+				DBField bandColumn = b.getGroupColumn();
+				if (bandColumn != null && col.Name != null && col.Name.equalsIgnoreCase(bandColumn.Name)) {
+					ordered.add(b);
+					attached.remove(b);
+					break;
+				}
+			}
+		}
+		if (type == BandType.GROUPF) {
+			Collections.reverse(ordered);
+		}
+		ordered.addAll(attached);
+		return ordered;
+	}
+	/**
+	 * Reconciles the group header/footer bands of a NORMAL band with its grouping columns:
+	 * creates missing pairs, updates the column of existing bands when a column changes,
+	 * and detaches surplus bands when a column is removed.
+	 */
+	public static void ensureGroupBands(Band owner) {
+		if (owner == null || !bandList.contains(owner) || owner.getBandTypeEnum() != BandType.NORMAL) {
+			return;
+		}
+		List<DBField> columns = owner.getColumns();
+		// non-short-circuit OR so both header and footer bands are reconciled
+		boolean changed = reconcileGroupBands(owner, BandType.GROUPH, columns)
+				| reconcileGroupBands(owner, BandType.GROUPF, columns);
+		if (changed) {
+			orderBands();
+			setPages(false);
+			if (content != null) {
+				content.repaint();
+			}
+			if (PMainWindow.scrollPanel != null) {
+				PMainWindow.scrollPanel.repaint();
+			}
+			if (PMainWindow.propertiesPanel != null) {
+				SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
+			}
+		}
+	}
+	private static boolean reconcileGroupBands(Band owner, BandType type, List<DBField> columns) {
+		List<Band> pool = new ArrayList<Band>(getOrderedGroupBands(owner, type));
+		List<DBField> unassigned = new ArrayList<DBField>();
+		boolean changed = false;
+		// first keep bands whose column is unchanged (and update their type metadata if needed)
+		for (DBField column : columns) {
+			Band match = findGroupBandForColumn(pool, column);
+			if (match == null) {
+				unassigned.add(column);
+			} else {
+				pool.remove(match);
+				DBField bandColumn = match.getGroupColumn();
+				if (bandColumn == null || (column.Type != null && !column.Type.equals(bandColumn.Type))) {
+					setGroupBandColumn(match, column);
+					changed = true;
+				}
+			}
+		}
+		// then update the column of existing bands in group-level order to preserve their content
+		for (DBField column : unassigned) {
+			Band match = pool.isEmpty() ? null : pool.remove(0);
+			if (match == null) {
+				createGroupBand(owner, type, column);
+				changed = true;
+			} else if (!sameColumnName(match.getGroupColumn(), column)) {
+				setGroupBandColumn(match, column);
+				changed = true;
+			}
+		}
+		// delete surplus bands when their grouping column was set to None or removed
+		for (Band leftover : pool) {
+			deleteBand(leftover);
+			changed = true;
+		}
+		return changed;
+	}
+	private static boolean sameColumnName(DBField a, DBField b) {
+		return a != null && b != null && a.Name != null && b.Name != null
+				&& a.Name.equalsIgnoreCase(b.Name);
+	}
+	private static void setGroupBandColumn(Band band, DBField column) {
+		DBField updated = new DBField();
+		updated.Name = column.Name;
+		updated.Type = column.Type;
+		band.setColumns(Collections.singletonList(updated));
+	}
+	private static Band findGroupBandForColumn(List<Band> pool, DBField column) {
+		for (Band b : pool) {
+			if (sameColumnName(b.getGroupColumn(), column)) {
+				return b;
+			}
+		}
+		return null;
+	}
+	private static void createGroupBand(Band owner, BandType type, DBField column) {
+		Band b = new Band();
+		b.setBackground(Color.WHITE);
+		b.setBorder(borderDefault);
+		b.setLayout(null);
+		b.setBounds(0, 0, page.getWidth(), 100);
+		// assign the column before adding to bandList so this NORMAL band does not trigger ensureGroupBands on itself
+		setGroupBandColumn(b, column);
+		bandList.add(b);
+		content.add(b, 0);
+		b.setBandType(type);
+		b.setFatherBand(owner);
+	}
+	/** Removes a band together with its components and any father/child links. */
+	public static void deleteBand(Band band) {
+		if (band == null || !bandList.contains(band)) {
+			return;
+		}
+		for (ComponentsInterface c : new ArrayList<ComponentsInterface>(band.componentsList)) {
+			selectionList.remove(c);
+			if (activeComponent == c) {
+				activeComponent = null;
+			}
+			if (content != null) {
+				content.remove((Component) c);
+			}
+			componentList.remove(c);
+			c.disposeComponent();
+		}
+		band.componentsList.clear();
+		if (activeBand == band) {
+			activeBand = null;
+		}
+		band.setFatherBand(null);
+		band.setChildBand(null);
+		if (headerBand == band) headerBand = null;
+		if (footerBand == band) footerBand = null;
+		if (pageHeaderBand == band) pageHeaderBand = null;
+		if (pageFooterBand == band) pageFooterBand = null;
+		bandList.remove(band);
+		if (content != null) {
+			content.remove(band);
+		}
+		band.disposeComponent();
 	}
 	/** Returns the direct child band attached to the given father, or null. */
 	public static Band getChildBand(Band b) {

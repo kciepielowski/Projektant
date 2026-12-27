@@ -31,6 +31,7 @@ public class Band extends ExtPanel {
 	private String fatherBandName;
 	private BandType bandType;
 	private boolean hidden;
+	/** Grouping columns of a NORMAL band (ordered by group level), or the single column of a GROUPH/GROUPF band. */
 	private List<DBField> columns = new ArrayList<DBField>();
 	public List<ComponentsInterface> componentsList = new ArrayList<ComponentsInterface>();
 	public Band() {
@@ -126,10 +127,70 @@ public class Band extends ExtPanel {
 		return sql;
 	}
 	public List<DBField> getColumns() {
-		return columns;
+		return new ArrayList<DBField>(columns);
 	}
 	public void setColumns(List<DBField> columns) {
-		this.columns = columns == null ? new ArrayList<DBField>() : new ArrayList<DBField>(columns);
+		List<DBField> unique = new ArrayList<DBField>();
+		for (DBField field : copyColumns(columns)) {
+			boolean duplicate = false;
+			for (DBField existing : unique) {
+				if (existing.Name.equalsIgnoreCase(field.Name)) {
+					duplicate = true;
+					break;
+				}
+			}
+			if (!duplicate) {
+				unique.add(field);
+			}
+		}
+		this.columns = unique;
+		if (bandType == BandType.NORMAL) {
+			Globals.ensureGroupBands(this);
+		}
+	}
+	public DBField getGroupColumn() {
+		return columns.isEmpty() ? null : columns.get(0);
+	}
+	public void setGroupColumn(DBField column) {
+		List<DBField> list = new ArrayList<DBField>();
+		if (column != null && column.Name != null && !column.Name.isEmpty()) {
+			list.add(column);
+		}
+		setColumns(list);
+	}
+	public void setGroupColumnByName(String name) {
+		DBField selected = null;
+		if (name != null && !name.isEmpty() && !Globals.trans.getString("NONE").equals(name)) {
+			selected = new DBField();
+			selected.Name = name;
+			for (DBField available : Globals.getSelectDescription(sql)) {
+				if (available.Name != null && available.Name.equalsIgnoreCase(name)) {
+					selected.Type = available.Type;
+					break;
+				}
+			}
+		}
+		setGroupColumn(selected);
+		if (PMainWindow.propertiesPanel != null) {
+			SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
+		}
+	}
+	public boolean isGroupingActive() {
+		return !columns.isEmpty();
+	}
+	private static List<DBField> copyColumns(List<DBField> source) {
+		List<DBField> copy = new ArrayList<DBField>();
+		if (source != null) {
+			for (DBField field : source) {
+				if (field != null && field.Name != null && !field.Name.isEmpty()) {
+					DBField item = new DBField();
+					item.Name = field.Name;
+					item.Type = field.Type;
+					copy.add(item);
+				}
+			}
+		}
+		return copy;
 	}
 	@Override
 	protected void paintComponent(Graphics g) {
@@ -149,7 +210,7 @@ public class Band extends ExtPanel {
 			}
 		}
 		g.setColor(hidden ? new Color(180, 80, 80, 140) : new Color(100, 100, 100, 100));
-		String label = name + " (" + getBandType();
+		String label = name + " (" + getBandCaption();
 		if (hidden) {
 			label += ", " + Globals.trans.getString("HIDDEN");
 		}
@@ -301,6 +362,18 @@ public class Band extends ExtPanel {
 			oldFather.childBand = null;
 		}
 		this.fatherBand = fatherBand;
+		if (isGroupBand() && fatherBand != null) {
+			DBField ownColumn = getGroupColumn();
+			for (Band b : new ArrayList<Band>(Globals.bandList)) {
+				if (b != this && b.getBandTypeEnum() == bandType && b.getFatherBand() == fatherBand) {
+					DBField otherColumn = b.getGroupColumn();
+					if (ownColumn == null || otherColumn == null || ownColumn.Name == null
+							|| ownColumn.Name.equalsIgnoreCase(otherColumn.Name)) {
+						b.setFatherBand(null);
+					}
+				}
+			}
+		}
 		if (fatherBand != null && this.bandType == BandType.CHILD) {
 			Band oldChild = fatherBand.childBand;
 			if (oldChild != null && oldChild != this) {
@@ -321,6 +394,9 @@ public class Band extends ExtPanel {
 			}
 		}
 		setFatherBand(father);
+		if (isGroupBand()) {
+			Globals.orderBands();
+		}
 		if (PMainWindow.propertiesPanel != null) {
 			SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
 		}
@@ -406,7 +482,7 @@ public class Band extends ExtPanel {
 	public void setSql(String sql) {
 		this.sql = sql;
 		Globals.ConnectToDB();
-		if (this.bandType != BandType.GROUPH && this.bandType != BandType.GROUPF) {
+		if (!isGroupBand() && isGroupingActive()) {
 			// keep only grouping columns that still exist in the new SQL
 			List<DBField> available = Globals.getSelectDescription(sql);
 			List<DBField> filtered = new ArrayList<DBField>();
@@ -421,7 +497,8 @@ public class Band extends ExtPanel {
 					}
 				}
 			}
-			this.columns = filtered;
+			columns = filtered;
+			Globals.ensureGroupBands(this);
 		}
 	}
 	public void setWidth(int w) {
@@ -458,6 +535,17 @@ public class Band extends ExtPanel {
 	}
 	public String getBandType() {
 		return Globals.trans.getString(this.bandType.name());
+	}
+	/** Caption shown on the band in the designer; group bands also name their grouping column. */
+	public String getBandCaption() {
+		String caption = getBandType();
+		if (isGroupBand()) {
+			DBField column = getGroupColumn();
+			if (column != null && column.Name != null && !column.Name.isEmpty()) {
+				caption += ": " + column.Name;
+			}
+		}
+		return caption;
 	}
 	public Band getChildBand() {
 		return childBand;
