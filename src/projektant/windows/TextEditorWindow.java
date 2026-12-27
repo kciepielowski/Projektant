@@ -1,12 +1,21 @@
 package projektant.windows;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Point;
+import java.util.ArrayList;
+import java.util.List;
 
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JDialog;
+import javax.swing.JLabel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextPane;
+import javax.swing.Popup;
+import javax.swing.PopupFactory;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.Timer;
 
 import projektant.Globals;
 import projektant.listeners.CodeEditorKeyCheck;
@@ -38,14 +47,59 @@ public class TextEditorWindow extends JDialog {
 				Globals.activeBand.setCode(field.getText());
 				this.dispose();
 			});
-			 btn = new JButton();
-			btn.setSize(50, 30);
-			btn.setPreferredSize(btn.getSize());
-			btn.setBorder(Globals.borderDefault);
-			btn.setText("Test");
-			this.add(btn, BorderLayout.NORTH);
-			btn.addActionListener(e -> {
-				CodeInterpreterService.validate(field.getText());
+			JButton testBtn = new JButton();
+			testBtn.setSize(50, 30);
+			testBtn.setPreferredSize(testBtn.getSize());
+			testBtn.setBorder(Globals.borderDefault);
+			testBtn.setText("Test");
+			this.add(testBtn, BorderLayout.NORTH);
+			final Popup[] validationPopup = { null };
+			testBtn.addActionListener(e -> {
+				if (validationPopup[0] != null) {
+					validationPopup[0].hide();
+					validationPopup[0] = null;
+				}
+				List<String> errors = new ArrayList<String>();
+				CodeInterpreterService.validate(field.getText(), errors);
+				String message;
+				Color bg;
+				if (errors.isEmpty()) {
+					message = Globals.trans.getString("CODE_OK");
+					bg = new Color(220, 255, 220);
+				} else {
+					StringBuilder sb = new StringBuilder();
+					for (String err : errors) {
+						if (sb.length() > 0) {
+							sb.append('\n');
+						}
+						sb.append("- ").append(err);
+					}
+					message = sb.toString();
+					bg = new Color(255, 230, 230);
+				}
+				JLabel label = new JLabel("<html><body style='padding:6px;white-space:pre'>"
+						+ escapeHtml(message).replace("\n", "<br>") + "</body></html>");
+				label.setOpaque(true);
+				label.setBackground(bg);
+				label.setBorder(BorderFactory.createCompoundBorder(
+						BorderFactory.createLineBorder(errors.isEmpty() ? new Color(80, 160, 80) : new Color(200, 80, 80)),
+						BorderFactory.createEmptyBorder(4, 6, 4, 6)));
+				try {
+					Point p = testBtn.getLocationOnScreen();
+					final Popup popup = PopupFactory.getSharedInstance().getPopup(testBtn, label, p.x, p.y + testBtn.getHeight() + 4);
+					validationPopup[0] = popup;
+					popup.show();
+					Timer timer = new Timer(5000, ev -> {
+						if (validationPopup[0] == popup) {
+							popup.hide();
+							validationPopup[0] = null;
+						}
+					});
+					timer.setRepeats(false);
+					timer.start();
+				} catch (Exception ex) {
+					// component not on screen; ignore
+				}
 			});
 			field.addKeyListener(new CodeEditorKeyCheck());
 			break;
@@ -69,5 +123,23 @@ public class TextEditorWindow extends JDialog {
 			break;
 		}
 		setVisible(true);
+	}
+
+	private static String escapeHtml(String text) {
+		if (text == null) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder(text.length());
+		for (int i = 0; i < text.length(); i++) {
+			char c = text.charAt(i);
+			switch (c) {
+			case '&': sb.append("&amp;"); break;
+			case '<': sb.append("&lt;"); break;
+			case '>': sb.append("&gt;"); break;
+			case '"': sb.append("&quot;"); break;
+			default: sb.append(c); break;
+			}
+		}
+		return sb.toString();
 	}
 }

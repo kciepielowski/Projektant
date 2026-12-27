@@ -33,6 +33,8 @@ public class CodeInterpreterService {
 	private static final int SOURCE_PARAM = 1;
 	private static final int SOURCE_ANY = 2;
 
+	private static List<String> errorSink;
+
 	private static class DataRef {
 		final int source;
 		final String name;
@@ -48,7 +50,17 @@ public class CodeInterpreterService {
 	}
 
 	public static void validate(String code) {
-		run(code, false);
+		validate(code, null);
+	}
+
+	public static java.util.List<String> validate(String code, java.util.List<String> errors) {
+		errorSink = errors;
+		try {
+			run(code, false);
+		} finally {
+			errorSink = null;
+		}
+		return errors;
 	}
 
 	private static void run(String code, boolean is_execute) {
@@ -63,6 +75,9 @@ public class CodeInterpreterService {
 	}
 
 	private static void error(String message) {
+		if (errorSink != null) {
+			errorSink.add(message);
+		}
 		System.err.println("CodeInterpreter: " + message);
 	}
 
@@ -255,6 +270,22 @@ public class CodeInterpreterService {
 		return sb.toString();
 	}
 
+	public static java.util.List<String> getSuggestions(String componentName) {
+		ComponentsInterface c = getComponent(componentName);
+		if (c == null) {
+			return java.util.Collections.<String>emptyList();
+		}
+		Map<String, Property> props = propertiesOf(c);
+		TreeSet<String> names = new TreeSet<String>();
+		for (String key : props.keySet()) {
+			if ("name".equals(key) || ALIASES.containsKey(key)) {
+				continue;
+			}
+			names.add(key);
+		}
+		return new ArrayList<String>(names);
+	}
+
 	private static class Parser {
 		private final List<Token> tokens;
 		private final boolean execute;
@@ -298,7 +329,11 @@ public class CodeInterpreterService {
 		}
 
 		void error(String message) {
-			System.err.println("CodeInterpreter: " + message + " (token " + pos + ")");
+			String msg = message + " (token " + pos + ")";
+			if (errorSink != null) {
+				errorSink.add(msg);
+			}
+			System.err.println("CodeInterpreter: " + msg);
 		}
 
 		void parseStatements(boolean inBlock) {
@@ -435,8 +470,10 @@ public class CodeInterpreterService {
 			}
 			Object value = null;
 			boolean validSyntax = false;
+			boolean getterCall = false;
 			if (match("(")) {
 				if (match(")")) {
+					getterCall = true;
 					validSyntax = isGetterCall(componentName, operation.value);
 					if (!validSyntax) {
 						error("Expected value for '" + componentName + "." + operation.value + "(...)'");
@@ -455,6 +492,8 @@ public class CodeInterpreterService {
 			expect(";");
 			if (validSyntax && execute && value != null) {
 				apply(componentName, operation.value, value);
+			} else if (validSyntax && !execute && !getterCall) {
+				validateTarget(componentName, operation.value);
 			}
 		}
 
@@ -790,6 +829,15 @@ public class CodeInterpreterService {
 		}
 		Property prop = findProperty(c, operation);
 		return prop != null && prop.getter != null;
+	}
+
+	private static void validateTarget(String componentName, String operation) {
+		ComponentsInterface c = getComponent(componentName);
+		if (c == null) {
+			error("unknown component '" + componentName + "'");
+			return;
+		}
+		findProperty(c, operation);
 	}
 
 	private static Object readProperty(String componentName, String operation) {

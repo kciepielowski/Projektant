@@ -2,6 +2,7 @@ package projektant;
 
 import java.awt.Color;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -11,10 +12,12 @@ import javax.swing.SwingUtilities;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 
 import projektant.component.helpers.ComponentsInterface;
 import projektant.component.helpers.ZIndexComparator;
 import projektant.enums.BandType;
+import projektant.types.DBField;
 
 public class Band extends ExtPanel {
 	private static final long serialVersionUID = 1L;
@@ -27,6 +30,8 @@ public class Band extends ExtPanel {
 	private Band childBand;
 	private String fatherBandName;
 	private BandType bandType;
+	private boolean hidden;
+	private List<DBField> columns = new ArrayList<DBField>();
 	public List<ComponentsInterface> componentsList = new ArrayList<ComponentsInterface>();
 	public Band() {
 		super();
@@ -58,12 +63,27 @@ public class Band extends ExtPanel {
 			root.setAttribute("Name", getName());
 			root.setAttribute("Height", Integer.toString(getHeight()));
 			root.setAttribute("Type", getBandTypeXML());
+			if (hidden) {
+				root.setAttribute("Hidden", "true");
+			}
 			if (fatherBand != null) {
 				root.setAttribute("Father", fatherBand.getName());
 			} else if (fatherBandName != null && !fatherBandName.isEmpty()) {
 				root.setAttribute("Father", fatherBandName);
 			}
 			root.setTextContent(sql);
+			if (!columns.isEmpty()) {
+				Element columnsElement = document.createElement("COLUMNS");
+				for (DBField column : columns) {
+					Element columnElement = document.createElement("COLUMN");
+					columnElement.setAttribute("Name", column.Name);
+					if (column.Type != null) {
+						columnElement.setAttribute("Type", column.Type);
+					}
+					columnsElement.appendChild(columnElement);
+				}
+				root.appendChild(columnsElement);
+			}
 			return root;
 		} catch (Exception e) {
 			e.printStackTrace();
@@ -78,6 +98,15 @@ public class Band extends ExtPanel {
 	}
 	public int getHeight() {
 		return super.getHeight();
+	}
+	public boolean isHidden() {
+		return hidden;
+	}
+	public void setHidden(boolean hidden) {
+		this.hidden = hidden;
+		if (PMainWindow.scrollPanel != null) {
+			PMainWindow.scrollPanel.repaint();
+		}
 	}
 	public int getMinSize() {
 		int minSize = 1;
@@ -96,11 +125,35 @@ public class Band extends ExtPanel {
 	public String getSql() {
 		return sql;
 	}
+	public List<DBField> getColumns() {
+		return columns;
+	}
+	public void setColumns(List<DBField> columns) {
+		this.columns = columns == null ? new ArrayList<DBField>() : new ArrayList<DBField>(columns);
+	}
 	@Override
 	protected void paintComponent(Graphics g) {
 		super.paintComponent(g);
-		g.setColor(new Color(100, 100, 100, 100));
-		g.drawString(name, 5, getHeight() - 5);
+		if (hidden) {
+			Graphics2D g2 = (Graphics2D) g.create();
+			try {
+				int w = getWidth();
+				int h = getHeight();
+				g2.clipRect(0, 0, w, h);
+				g2.setColor(new Color(140, 140, 140, 100));
+				for (int x = -h; x <= w; x += 10) {
+					g2.drawLine(x, h, x + h, 0);
+				}
+			} finally {
+				g2.dispose();
+			}
+		}
+		g.setColor(hidden ? new Color(180, 80, 80, 140) : new Color(100, 100, 100, 100));
+		String label = name + " (" + getBandType();
+		if (hidden) {
+			label += ", " + Globals.trans.getString("HIDDEN");
+		}
+		g.drawString(label + ")", 5, getHeight() - 5);
 	}
 	public void remove(ComponentsInterface cp) {
 		componentsList.remove(cp);
@@ -110,7 +163,7 @@ public class Band extends ExtPanel {
 	};
 	public void setBandType(BandType bandType) {
 		BandType oldBandType = this.bandType;
-		if (bandType != BandType.CHILD) {
+		if (bandType != BandType.CHILD && bandType != BandType.GROUPH && bandType != BandType.GROUPF) {
 			setFatherBand(null);
 		}
 		this.bandType = bandType;
@@ -119,6 +172,12 @@ public class Band extends ExtPanel {
 		case CHILD:
 			if (fatherBand == null) {
 				attachDefaultFather();
+			}
+			break;
+		case GROUPH:
+		case GROUPF:
+			if (fatherBand == null) {
+				attachDefaultGroupFather();
 			}
 			break;
 		case FOOTER:
@@ -176,6 +235,14 @@ public class Band extends ExtPanel {
 			}
 		}
 	}
+	private void attachDefaultGroupFather() {
+		for (Band candidate : Globals.bandList) {
+			if (candidate != this && candidate.getBandTypeEnum() == BandType.NORMAL) {
+				setFatherBand(candidate);
+				return;
+			}
+		}
+	}
 	/** True when this band is a child (directly or transitively) of the given band. */
 	public boolean isDescendantOf(Band ancestor) {
 		Band current = fatherBand;
@@ -221,7 +288,7 @@ public class Band extends ExtPanel {
 		this.name = text;
 	}
 	public void setFatherBand(Band fatherBand) {
-		if (this.bandType != BandType.CHILD || fatherBand == this
+		if ((this.bandType != BandType.CHILD && this.bandType != BandType.GROUPH && this.bandType != BandType.GROUPF) || fatherBand == this
 				|| (fatherBand != null && fatherBand.isDescendantOf(this))) {
 			return;
 		}
@@ -234,7 +301,7 @@ public class Band extends ExtPanel {
 			oldFather.childBand = null;
 		}
 		this.fatherBand = fatherBand;
-		if (fatherBand != null) {
+		if (fatherBand != null && this.bandType == BandType.CHILD) {
 			Band oldChild = fatherBand.childBand;
 			if (oldChild != null && oldChild != this) {
 				oldChild.fatherBand = null;
@@ -268,11 +335,36 @@ public class Band extends ExtPanel {
 		if (heightNode != null) {
 			setHeight(Integer.parseInt(heightNode.getNodeValue()));
 		}
+		Node hiddenNode = node.getAttributes().getNamedItem("Hidden");
+		hidden = hiddenNode != null && Boolean.parseBoolean(hiddenNode.getNodeValue());
 		Node fatherNode = node.getAttributes().getNamedItem("Father");
 		if (fatherNode != null) {
 			this.fatherBandName = fatherNode.getNodeValue();
 		}
-		this.sql = node.getTextContent();
+		StringBuilder sqlText = new StringBuilder();
+		NodeList children = node.getChildNodes();
+		for (int i = 0; i < children.getLength(); i++) {
+			Node child = children.item(i);
+			if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+				sqlText.append(child.getNodeValue());
+			}
+		}
+		this.sql = sqlText.toString();
+		columns.clear();
+		if (node instanceof Element) {
+			NodeList columnNodes = ((Element) node).getElementsByTagName("COLUMN");
+			for (int i = 0; i < columnNodes.getLength(); i++) {
+				Node columnNode = columnNodes.item(i);
+				Node colNameNode = columnNode.getAttributes().getNamedItem("Name");
+				if (colNameNode != null) {
+					DBField field = new DBField();
+					field.Name = colNameNode.getNodeValue();
+					Node colTypeNode = columnNode.getAttributes().getNamedItem("Type");
+					field.Type = colTypeNode != null ? colTypeNode.getNodeValue() : null;
+					columns.add(field);
+				}
+			}
+		}
 	}
 	public String getFatherBandName() {
 		return fatherBandName;
@@ -313,6 +405,24 @@ public class Band extends ExtPanel {
 	}
 	public void setSql(String sql) {
 		this.sql = sql;
+		Globals.ConnectToDB();
+		if (this.bandType != BandType.GROUPH && this.bandType != BandType.GROUPF) {
+			// keep only grouping columns that still exist in the new SQL
+			List<DBField> available = Globals.getSelectDescription(sql);
+			List<DBField> filtered = new ArrayList<DBField>();
+			for (DBField sel : columns) {
+				for (DBField a : available) {
+					if (a.Name != null && sel.Name != null && a.Name.equalsIgnoreCase(sel.Name)) {
+						DBField kept = new DBField();
+						kept.Name = a.Name;
+						kept.Type = a.Type;
+						filtered.add(kept);
+						break;
+					}
+				}
+			}
+			this.columns = filtered;
+		}
 	}
 	public void setWidth(int w) {
 		setSize(w, getHeight());
@@ -382,5 +492,11 @@ public class Band extends ExtPanel {
 	}
 	public void setCode(String code) {
 		this.code = code;
+	}
+	public boolean isGroupBand() {
+		return bandType == BandType.GROUPH || bandType == BandType.GROUPF;
+	}
+	public static boolean isGroupBandType(BandType type) {
+		return type == BandType.GROUPH || type == BandType.GROUPF;
 	}
 }

@@ -246,12 +246,14 @@ public class Globals {
 		content.repaint();
 	}
 	public static List<DBField> getSelectDescription(String sql) {
-		try {
-			Statement stat = connection.createStatement();
-			ResultSet result = stat.executeQuery(sql);
+		List<DBField> FieldList = new ArrayList<DBField>();
+		if (connection == null || sql == null || sql.trim().isEmpty()) {
+			return FieldList;
+		}
+		try (Statement stat = connection.createStatement();
+				ResultSet result = stat.executeQuery(replaceBindVariablesForDescription(sql))) {
 			ResultSetMetaData resultmd = result.getMetaData();
 			int cc= resultmd.getColumnCount();
-			List<DBField> FieldList = new ArrayList<DBField>();
 			for(int i = 1; i <= cc; i++) {
 				DBField field = new DBField();
 				field.Name = resultmd.getColumnName(i);
@@ -261,8 +263,37 @@ public class Globals {
 			return FieldList;
 		} catch (SQLException e) {
 			e.printStackTrace();
-			return null;
+			return FieldList;
 		}
+	}
+	/** Replaces :PARAM placeholders with NULL so column metadata can be read without parameter values. */
+	private static String replaceBindVariablesForDescription(String sql) {
+		StringBuilder sb = new StringBuilder(sql.length());
+		boolean inQuotes = false;
+		for (int i = 0; i < sql.length(); i++) {
+			char c = sql.charAt(i);
+			if (c == '\'') {
+				if (inQuotes && i + 1 < sql.length() && sql.charAt(i + 1) == '\'') {
+					sb.append("''");
+					i++;
+					continue;
+				}
+				inQuotes = !inQuotes;
+				sb.append(c);
+			} else if (!inQuotes && c == ':' && i + 1 < sql.length()
+					&& (Character.isLetter(sql.charAt(i + 1)) || sql.charAt(i + 1) == '_')) {
+				int end = i + 1;
+				while (end < sql.length()
+						&& (Character.isLetterOrDigit(sql.charAt(end)) || sql.charAt(end) == '_')) {
+					end++;
+				}
+				sb.append("NULL");
+				i = end - 1;
+			} else {
+				sb.append(c);
+			}
+		}
+		return sb.toString();
 	}
 	public static ArrayList<Object> getSelectTestResult(String sql) {
 		ArrayList<Object> arrays = new ArrayList<Object>(2);
@@ -472,16 +503,30 @@ public class Globals {
 			progress = false;
 			for (int i = 0; i < remaining.size(); i++) {
 				Band b = remaining.get(i);
+				// group bands are placed together with their owner
+				if (Band.isGroupBandType(b.getBandTypeEnum())) {
+					continue;
+				}
 				Band father = b.getFatherBand();
 				if (father == null || used.contains(father)) {
 					remaining.remove(i);
+					appendGroupBands(b, BandType.GROUPH, ordered, used);
 					appendBandChain(b, ordered, used);
+					appendGroupBands(b, BandType.GROUPF, ordered, used);
 					progress = true;
 					break;
 				}
 			}
+			// if only group bands remain whose owners were not placeable, place them
+			if (!progress) {
+				boolean onlyGroups = true;
+				for (Band b : remaining) {
+					if (!Band.isGroupBandType(b.getBandTypeEnum())) { onlyGroups = false; break; }
+				}
+				if (onlyGroups) break;
+			}
 		}
-		// Keep orphaned child bands (or cyclic links) in their original order.
+		// Keep orphaned child/group bands (or cyclic links) in their original order.
 		for (Band b : remaining) {
 			if (used.add(b)) {
 				ordered.add(b);
@@ -490,6 +535,14 @@ public class Globals {
 		ordered.addAll(tail);
 
 		relayoutBands(ordered);
+	}
+
+	private static void appendGroupBands(Band owner, BandType type, List<Band> ordered, Set<Band> used) {
+		for (Band b : bandList) {
+			if (b.getBandTypeEnum() == type && b.getFatherBand() == owner && used.add(b)) {
+				ordered.add(b);
+			}
+		}
 	}
 	/** Returns the direct child band attached to the given father, or null. */
 	public static Band getChildBand(Band b) {

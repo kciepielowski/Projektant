@@ -1,12 +1,15 @@
 package projektant.listeners;
 
+import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
+import java.util.List;
 
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
 import javax.swing.text.BadLocationException;
 
-import projektant.Globals;
-import projektant.component.helpers.ComponentsInterface;
+import projektant.services.CodeInterpreterService;
 import projektant.windows.TextEditorWindow;
 
 public class CodeEditorKeyCheck implements KeyListener {
@@ -20,7 +23,6 @@ public class CodeEditorKeyCheck implements KeyListener {
 		case '.':
 			carretPos = TextEditorWindow.field.getCaretPosition();
 			String word = "";
-			ComponentsInterface component = null;
 			try {
 				String text = TextEditorWindow.field.getDocument().getText(0, carretPos);
 				for (int i = carretPos-2; i >= 0; i--) {
@@ -31,15 +33,13 @@ public class CodeEditorKeyCheck implements KeyListener {
 						break;
 					}
 				}
-				component = getComponent(word);
 			} catch (BadLocationException e1) {
 				e1.printStackTrace();
 			}
-			if (component != null) {
-				try {
-					TextEditorWindow.field.getDocument().insertString(carretPos, "visible", null);
-				} catch (BadLocationException e1) {
-					e1.printStackTrace();
+			if (!word.isEmpty()) {
+				List<String> suggestions = CodeInterpreterService.getSuggestions(word);
+				if (!suggestions.isEmpty()) {
+					showSuggestions(suggestions);
 				}
 			}
 			break;
@@ -69,16 +69,33 @@ public class CodeEditorKeyCheck implements KeyListener {
 	@Override
 	public void keyTyped(KeyEvent e) {}
 
-	private static boolean wordAllowedChar(char c) {
-		return ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_');
+	private void showSuggestions(List<String> suggestions) {
+		JPopupMenu popup = new JPopupMenu();
+		for (String suggestion : suggestions) {
+			JMenuItem item = new JMenuItem(suggestion);
+			item.addActionListener(e -> insertSuggestion(suggestion));
+			popup.add(item);
+		}
+		try {
+			Rectangle caret = TextEditorWindow.field.modelToView(TextEditorWindow.field.getCaretPosition());
+			if (caret != null) {
+				popup.show(TextEditorWindow.field, caret.x, caret.y + caret.height);
+				TextEditorWindow.field.requestFocusInWindow();
+			}
+		} catch (BadLocationException e) {
+			e.printStackTrace();
+		}
 	}
 
-	private static ComponentsInterface getComponent(String name) {
-		for(ComponentsInterface c: Globals.componentList){
-			if (name.equals(c.getName())){
-				return c;
-			}
+	private void insertSuggestion(String suggestion) {
+		try {
+			TextEditorWindow.field.getDocument().insertString(TextEditorWindow.field.getCaretPosition(), suggestion, null);
+		} catch (BadLocationException e) {
+			e.printStackTrace();
 		}
-		return null;
+	}
+
+	private static boolean wordAllowedChar(char c) {
+		return ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_');
 	}
 }

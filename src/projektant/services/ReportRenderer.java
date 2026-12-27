@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import javax.xml.parsers.DocumentBuilder;
@@ -87,13 +88,12 @@ public class ReportRenderer {
 			YCorrection = (reqHeight - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
 			processBand(Globals.pageFooterBand, 2);
 		}
+		// PAGEH is drawn once on the first page above and repeated at the top of every
+		// new page in handlePageBreak; drawing it again here would overprint HEADER
+		// on single-page reports (where (pageCount - 1) * onePageHeight == 0).
 		if (Globals.footerBand != null) {
 			YCorrection = (reqHeight - Globals.footerBand.getY() - footerSize);
 			processBand(Globals.footerBand, 2);
-			if (Globals.pageHeaderBand != null) {
-				YCorrection = (((pageCount - 1) * onePageHeight) - Globals.pageHeaderBand.getY());
-				processBand(Globals.pageHeaderBand, 2);
-			}
 		}
 		if (page.getHeight() < reqHeight) {
 			page.pageCount = ((int) Math.ceil((double) reqHeight / (double) onePageHeight));
@@ -138,7 +138,7 @@ public class ReportRenderer {
 		for(int i = 0; i < sql.length(); i++) {
 			char c = sql.charAt(i);
 			if(start) {
-				if (!Character.isAlphabetic(c) || !Character.isDigit(c)) {
+				if (Character.isLetterOrDigit(c) || c == '_') {
 					word += c;
 				} else {
 					start = false;
@@ -233,7 +233,7 @@ public class ReportRenderer {
 	}
 
 	private int getChainHeight(Band b, Set<Band> visited) {
-		if (b == null || !visited.add(b)) {
+		if (b == null || b.isHidden() || !visited.add(b)) {
 			return 0;
 		}
 		int height = b.getHeight();
@@ -253,7 +253,7 @@ public class ReportRenderer {
 	}
 
 	private void drawBandWithChild(Band b, Document doc, Element root, int yCorrection, Set<Band> visited) {
-		if (b == null || !visited.add(b)) {
+		if (b == null || b.isHidden() || !visited.add(b)) {
 			return;
 		}
 		drawComponents(b, doc, root, yCorrection);
@@ -313,11 +313,11 @@ public class ReportRenderer {
 
 	private void handlePageBreak(Band b, int special) {
 		lastGotHeader = false;
-		if (pageFooterSize > 0) {
+		if (pageFooterSize > 0 && Globals.pageFooterBand != null && !Globals.pageFooterBand.isHidden()) {
 			YCorrection = ((pageCount * onePageHeight) - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
 			processBand(Globals.pageFooterBand, 2);
 		}
-		if (Globals.pageHeaderBand != null && special != 3) {
+		if (Globals.pageHeaderBand != null && !Globals.pageHeaderBand.isHidden() && special != 3) {
 			YCorrection = (reqHeight - Globals.pageHeaderBand.getY());
 			processBand(Globals.pageHeaderBand, 3);
 			lastGotHeader = true;
@@ -329,7 +329,7 @@ public class ReportRenderer {
 	}
 
 	private void processBand(Band b, int special) {
-		if (b == null || b.getBandTypeEnum() == BandType.CHILD) {
+		if (b == null || b.isHidden() || b.getBandTypeEnum() == BandType.CHILD || Band.isGroupBandType(b.getBandTypeEnum())) {
 			return;
 		}
 		DocumentBuilderFactory docFactory = DocumentBuilderFactory.newInstance();
@@ -350,17 +350,35 @@ public class ReportRenderer {
 					ResultSetMetaData resultmd = result.getMetaData();
 					boolean nextResult = false;
 					lastHeight = 0;
+					List<String> previousGroupValues = null;
 					while (result.next()) {
 						saveVariableToFieldList(result, resultmd);
+						boolean groupBreak = false;
+						List<String> currentGroupValues = getGroupValues(b);
+						boolean groupingActive = !b.getColumns().isEmpty();
+						if (nextResult && groupingActive) {
+							groupBreak = !Objects.equals(previousGroupValues, currentGroupValues);
+						}
+						if (groupBreak) {
+							YCorrection += renderGroupBands(b, BandType.GROUPF, doc, root, YCorrection, lastHeight);
+						}
 						if (nextResult) {
 							YCorrection += lastHeight;
 						}
-						if ((reqHeight) < (b.getY() + YCorrection + totalHeight + pageFooterSize + footerSize) && special != 2) {
+						int groupHHeight = (groupingActive && (!nextResult || groupBreak)) ? getGroupBandsHeight(b, BandType.GROUPH) : 0;
+						if ((reqHeight) < (b.getY() + YCorrection + groupHHeight + totalHeight + pageFooterSize + footerSize) && special != 2) {
 							handlePageBreak(b, special);
+						}
+						if (groupingActive && (!nextResult || groupBreak)) {
+							YCorrection += renderGroupBands(b, BandType.GROUPH, doc, root, YCorrection, 0);
 						}
 						drawBandWithChild(b, doc, root, YCorrection);
 						nextResult = true;
 						lastHeight = totalHeight;
+						previousGroupValues = currentGroupValues;
+					}
+					if (nextResult && !b.getColumns().isEmpty()) {
+						YCorrection += renderGroupBands(b, BandType.GROUPF, doc, root, YCorrection, lastHeight);
 					}
 				} finally {
 					stmt.close();
@@ -381,8 +399,47 @@ public class ReportRenderer {
 		}
 	}
 
+	private List<String> getGroupValues(Band b) {
+		List<String> values = new ArrayList<String>();
+		for (DBField column : b.getColumns()) {
+			String value = null;
+			for (DBField field : DataService.FieldList) {
+				if (field.Name != null && field.Name.equalsIgnoreCase(column.Name)) {
+					value = field.Value;
+					break;
+				}
+			}
+			values.add(value);
+		}
+		return values;
+	}
+
+	private int getGroupBandsHeight(Band owner, BandType type) {
+		int total = 0;
+		for (Band groupBand : Globals.bandList) {
+			if (groupBand.getBandTypeEnum() == type && groupBand.getFatherBand() == owner && !groupBand.isHidden()) {
+				total += groupBand.getHeight();
+			}
+		}
+		return total;
+	}
+
+	private int renderGroupBands(Band owner, BandType type, Document doc, Element root, int baseYCorrection, int extraOffset) {
+		int renderedHeight = 0;
+		for (Band groupBand : Globals.bandList) {
+			if (groupBand.getBandTypeEnum() == type && groupBand.getFatherBand() == owner && !groupBand.isHidden()) {
+				int groupYCorrection = baseYCorrection + owner.getY() + extraOffset + renderedHeight - groupBand.getY();
+				drawComponents(groupBand, doc, root, groupYCorrection);
+				renderedHeight += groupBand.getHeight();
+			}
+		}
+		return renderedHeight;
+	}
+
 	private boolean BandToSkip(Band b) {
-		if (b.getBandTypeEnum() == BandType.CHILD) return true;
+		if (b.isHidden()) return true;
+		BandType type = b.getBandTypeEnum();
+		if (type == BandType.CHILD || type == BandType.GROUPH || type == BandType.GROUPF) return true;
 		if (Globals.headerBand != null) {
 			if(Globals.headerBand == b) return true;
 		}
