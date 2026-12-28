@@ -13,6 +13,7 @@ Projektant is a desktop report designer written in Java (Swing). It lets you vis
 - Component scripting (`code`) with a small expression/assignment language for conditional formatting and property changes.
 - Preview and printing.
 - Headless command-line printing of a saved report to a named printer.
+- PDF export via [OpenPDF](https://github.com/librepdf/openpdf)
 - UI language: English and Polish.
 - Units: px / mm / cm.
 
@@ -29,8 +30,6 @@ Projektant is a desktop report designer written in Java (Swing). It lets you vis
 - `library/` - third-party libraries.
 - `drivers/` - JDBC driver jars loaded at runtime.
 - `projektant.config` - application settings (JDBC URL, user, language, unit).
-- `test.db` - sample SQLite database.
-
 
 ## Command-line printing
 
