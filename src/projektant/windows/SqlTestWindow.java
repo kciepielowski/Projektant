@@ -11,7 +11,9 @@ import projektant.Globals;
 public class SqlTestWindow extends JDialog {
 	private static final long serialVersionUID = 1L;
 	public SqlTestWindow() {
+		super(Globals.mainWindow);
 		setBounds(100, 100, 800, 600);
+		setLocationRelativeTo(Globals.mainWindow);
 		setLayout(new BorderLayout());
 		JTextPane field = new JTextPane();
 		this.add(field, BorderLayout.CENTER);

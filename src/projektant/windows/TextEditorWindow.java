@@ -26,7 +26,9 @@ public class TextEditorWindow extends JDialog {
 	public enum EditorWindowType{BAND_SQL, COMPONENT_TEXT, BAND_CODE}
 	public static JTextPane field = new JTextPane();
 	public TextEditorWindow(EditorWindowType windowType) {
+		super(Globals.mainWindow);
 		setBounds(100, 100, 800, 600);
+		setLocationRelativeTo(Globals.mainWindow);
 		setLayout(new BorderLayout());
 		JScrollPane scroll = new JScrollPane(field, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
 		scroll.setViewportView(field);

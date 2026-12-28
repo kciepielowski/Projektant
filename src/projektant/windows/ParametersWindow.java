@@ -18,7 +18,9 @@ import projektant.types.DBField;
 public class ParametersWindow extends JDialog {
 	private static final long serialVersionUID = 1L;
 	public ParametersWindow() {
+		super(Globals.mainWindow);
 		setBounds(100, 100, 800, 600);
+		setLocationRelativeTo(Globals.mainWindow);
 		this.setTitle(Globals.trans.getString("PARAMETERS"));
 		setLayout(new BorderLayout());
 		DefaultTableModel model = new DefaultTableModel();

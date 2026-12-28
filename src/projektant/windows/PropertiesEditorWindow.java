@@ -17,7 +17,9 @@ import projektant.services.AppProperties;
 public class PropertiesEditorWindow extends JDialog {
 	private static final long serialVersionUID = 1L;
 	public PropertiesEditorWindow() {
+		super(Globals.mainWindow);
 		setBounds(100, 100, 600, 200);
+		setLocationRelativeTo(Globals.mainWindow);
 		setLayout(new GridLayout(4,2));
 		this.setTitle(Globals.trans.getString("SETTINGS"));
 		JLabel lab = new JLabel(Globals.trans.getString("JDBC_URL"));

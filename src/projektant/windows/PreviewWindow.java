@@ -20,12 +20,14 @@ public class PreviewWindow extends JDialog {
 	private final ReportRenderer renderer;
 
 	public PreviewWindow() {
+		super(Globals.mainWindow);
 		renderer = new ReportRenderer();
 		setWindow();
 	}
 
 	private void setWindow() {
 		setBounds(100, 100, 800, 600);
+		setLocationRelativeTo(Globals.mainWindow);
 		this.setTitle(Globals.trans.getString("PREVIEW"));
 		setLayout(new BorderLayout());
 		renderer.getPage().isPage = true;

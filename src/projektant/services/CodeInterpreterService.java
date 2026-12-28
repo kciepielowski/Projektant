@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
 
+import projektant.Band;
 import projektant.Globals;
 import projektant.component.helpers.ComponentsInterface;
 import projektant.types.ComponentFunction;
@@ -24,6 +25,9 @@ import projektant.types.DBField;
  * Property names come from ComponentsInterface getters/setters and from
  * GetComponentFunctions() of concrete components (e.g. ShapeType, CodeType).
  * Method-call syntax (comp.getVisible(), comp.setText("...")) is also accepted.
+ * Band targets support the hidden property (e.g. band1.hidden = true;).
+ * The built-in Contains(text, substring) function (also comp.text.Contains("..."))
+ * checks whether one text contains another.
  * Data values are referenced as fields.NAME / params.NAME / DataService.FieldList.NAME /
  * DataService.Parameters.NAME or :NAME (FieldList first, then Parameters).
  */
@@ -635,7 +639,22 @@ public class CodeInterpreterService {
 					if (match("(")) {
 						expect(")");
 					}
-					return readProperty(t.value, property.value);
+					Object value = readProperty(t.value, property.value);
+					while (peekSymbol(".")) {
+						pos++; // '.'
+						Token method = next();
+						if (method.type != TokenType.WORD) {
+							error("Expected function name after '.'");
+							return null;
+						}
+						List<Object> args = parseArguments();
+						args.add(0, value);
+						value = callBuiltin(method.value, args);
+					}
+					return value;
+				}
+				if (isBuiltinFunction(t.value) && hasNext() && peekSymbol("(")) {
+					return callBuiltin(t.value, parseArguments());
 				}
 				Color named = namedColor(t.value);
 				if (named != null) {
@@ -645,6 +664,35 @@ public class CodeInterpreterService {
 				return null;
 			}
 			error("Expected value, got '" + t.value + "'");
+			return null;
+		}
+
+		private List<Object> parseArguments() {
+			expect("(");
+			List<Object> args = new ArrayList<Object>();
+			if (!peekSymbol(")")) {
+				args.add(parseExpression());
+				while (match(",")) {
+					args.add(parseExpression());
+				}
+			}
+			expect(")");
+			return args;
+		}
+
+		private boolean isBuiltinFunction(String name) {
+			return "contains".equalsIgnoreCase(name);
+		}
+
+		private Object callBuiltin(String name, List<Object> args) {
+			if ("contains".equalsIgnoreCase(name)) {
+				if (args.size() != 2) {
+					error("Contains expects 2 arguments (text, substring)");
+					return Boolean.FALSE;
+				}
+				return Boolean.valueOf(asText(args.get(0)).contains(asText(args.get(1))));
+			}
+			error("Unknown function '" + name + "'");
 			return null;
 		}
 
@@ -809,45 +857,63 @@ public class CodeInterpreterService {
 		return String.valueOf(value);
 	}
 
-	private static void apply(String componentName, String operation, Object value) {
-		ComponentsInterface c = getComponent(componentName);
-		if (c == null) {
-			error("unknown component '" + componentName + "'");
+	private static void apply(String targetName, String operation, Object value) {
+		ComponentsInterface c = getComponent(targetName);
+		if (c != null) {
+			Property prop = findProperty(c, operation);
+			if (prop != null) {
+				prop.set(c, value);
+			}
 			return;
 		}
-		Property prop = findProperty(c, operation);
-		if (prop != null) {
-			prop.set(c, value);
-		}
-	}
-
-	private static boolean isGetterCall(String componentName, String operation) {
-		ComponentsInterface c = getComponent(componentName);
-		if (c == null) {
-			error("unknown component '" + componentName + "'");
-			return false;
-		}
-		Property prop = findProperty(c, operation);
-		return prop != null && prop.getter != null;
-	}
-
-	private static void validateTarget(String componentName, String operation) {
-		ComponentsInterface c = getComponent(componentName);
-		if (c == null) {
-			error("unknown component '" + componentName + "'");
+		Band b = getBand(targetName);
+		if (b != null) {
+			applyBandProperty(b, operation, value);
 			return;
 		}
-		findProperty(c, operation);
+		error("unknown component or band '" + targetName + "'");
 	}
 
-	private static Object readProperty(String componentName, String operation) {
-		ComponentsInterface c = getComponent(componentName);
-		if (c == null) {
-			error("unknown component '" + componentName + "'");
-			return null;
+	private static boolean isGetterCall(String targetName, String operation) {
+		ComponentsInterface c = getComponent(targetName);
+		if (c != null) {
+			Property prop = findProperty(c, operation);
+			return prop != null && prop.getter != null;
 		}
-		Property prop = findProperty(c, operation);
-		return prop == null ? null : prop.get(c);
+		Band b = getBand(targetName);
+		if (b != null) {
+			return isBandGetterCall(b, operation);
+		}
+		error("unknown component or band '" + targetName + "'");
+		return false;
+	}
+
+	private static void validateTarget(String targetName, String operation) {
+		ComponentsInterface c = getComponent(targetName);
+		if (c != null) {
+			findProperty(c, operation);
+			return;
+		}
+		Band b = getBand(targetName);
+		if (b != null) {
+			validateBandProperty(b, operation);
+			return;
+		}
+		error("unknown component or band '" + targetName + "'");
+	}
+
+	private static Object readProperty(String targetName, String operation) {
+		ComponentsInterface c = getComponent(targetName);
+		if (c != null) {
+			Property prop = findProperty(c, operation);
+			return prop == null ? null : prop.get(c);
+		}
+		Band b = getBand(targetName);
+		if (b != null) {
+			return readBandProperty(b, operation);
+		}
+		error("unknown component or band '" + targetName + "'");
+		return null;
 	}
 
 	private static ComponentsInterface getComponent(String name) {
@@ -857,6 +923,64 @@ public class CodeInterpreterService {
 			}
 		}
 		return null;
+	}
+
+	private static Band getBand(String name) {
+		for (Band b : Globals.bandList) {
+			if (name.equals(b.getName())) {
+				return b;
+			}
+		}
+		return null;
+	}
+
+	private static void applyBandProperty(Band b, String operation, Object value) {
+		String key = normalizeBandPropertyKey(operation);
+		if ("hidden".equals(key)) {
+			b.setHidden(toBooleanValue(value, operation));
+			return;
+		}
+		error("unknown or read-only band property '" + operation + "' on '" + b.getName() + "'; available: hidden");
+	}
+
+	private static boolean isBandGetterCall(Band b, String operation) {
+		String key = normalizeBandPropertyKey(operation);
+		if ("hidden".equals(key)) {
+			return true;
+		}
+		error("unknown band property '" + operation + "' on '" + b.getName() + "'; available: hidden");
+		return false;
+	}
+
+	private static void validateBandProperty(Band b, String operation) {
+		String key = normalizeBandPropertyKey(operation);
+		if ("hidden".equals(key)) {
+			return;
+		}
+		error("unknown band property '" + operation + "' on '" + b.getName() + "'; available: hidden");
+	}
+
+	private static Object readBandProperty(Band b, String operation) {
+		String key = normalizeBandPropertyKey(operation);
+		if ("hidden".equals(key)) {
+			return Boolean.valueOf(b.isHidden());
+		}
+		error("unknown band property '" + operation + "' on '" + b.getName() + "'; available: hidden");
+		return null;
+	}
+
+	private static String normalizeBandPropertyKey(String operation) {
+		String key = propertyKey(operation);
+		if (key.startsWith("get") || key.startsWith("set")) {
+			key = key.substring(3);
+		} else if (key.startsWith("is")) {
+			key = key.substring(2);
+		}
+		return key;
+	}
+
+	private static boolean toBooleanValue(Object value, String propertyName) {
+		return truthy(value);
 	}
 
 	private static boolean truthy(Object value) {

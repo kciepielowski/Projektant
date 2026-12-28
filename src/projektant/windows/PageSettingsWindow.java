@@ -22,7 +22,9 @@ import projektant.Globals;
 public class PageSettingsWindow extends JDialog {
 	private static final long serialVersionUID = 1L;
 	public PageSettingsWindow() {
+		super(Globals.mainWindow);
 		setBounds(100, 100, 300, 200);
+		setLocationRelativeTo(Globals.mainWindow);
 		JLabel lab;
 		JButton button;
 		JComboBox<String> size;

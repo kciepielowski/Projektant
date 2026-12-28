@@ -22,7 +22,9 @@ import projektant.windows.TextEditorWindow.EditorWindowType;
 public class ComponentsListWindow extends JDialog {
 	private static final long serialVersionUID = 1L;
 	public ComponentsListWindow() {
+		super(Globals.mainWindow);
 		setBounds(100, 100, 800, 600);
+		setLocationRelativeTo(Globals.mainWindow);
 		setLayout(new BorderLayout());
 		this.setTitle(Globals.trans.getString("COMPONENT_LIST"));
 		int componentsCount = Globals.componentList.size();

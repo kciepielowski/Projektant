@@ -13,7 +13,9 @@ import projektant.Globals;
 public class SqlSelectResultWindow extends JDialog {
 	private static final long serialVersionUID = 1L;
 	public SqlSelectResultWindow(String sql) {
+		super(Globals.mainWindow);
 		setBounds(100, 100, 800, 600);
+		setLocationRelativeTo(Globals.mainWindow);
 		this.setTitle(Globals.trans.getString("SELECT_RESULT"));
 		setLayout(new BorderLayout());
 		List<Object> fields = Globals.getSelectTestResult(sql);

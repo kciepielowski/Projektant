@@ -294,10 +294,11 @@ public class ReportRenderer {
 				componentPointer.setFromNode(node);
 				if(componentPointer.gotText()) {
 					String text = componentPointer.getText();
-					for (DBField dbf : DataService.FieldList) {
-						text = text.replace(":"+dbf.Name.toUpperCase(), dbf.Value);
-					}
-					for (DBField dbf : DataService.Parameters) {
+					List<DBField> replacements = new ArrayList<DBField>(DataService.FieldList);
+					replacements.addAll(DataService.Parameters);
+					// Substitute longer names first so a prefix (e.g. :ID) does not replace part of :ID2.
+					replacements.sort((first, second) -> Integer.compare(second.Name.toUpperCase().length(), first.Name.toUpperCase().length()));
+					for (DBField dbf : replacements) {
 						text = text.replace(":"+dbf.Name.toUpperCase(), dbf.Value);
 					}
 					componentPointer.setText(text);
