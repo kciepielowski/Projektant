@@ -59,51 +59,56 @@ public class ReportRenderer {
 		page.setLayout(null);
 		page.setFocusable(false);
 
-		YCorrection = 0;
-		lastHeight = 0;
-		pageCount = 1;
-		pageFooterSize = 0;
-		footerSize = 0;
-		lastGotHeader = false;
-		reqHeight = pageCount * onePageHeight;
-		if (Globals.pageFooterBand != null) {
-			pageFooterSize = getChainHeight(Globals.pageFooterBand);
+		CodeInterpreterService.beginRender();
+		try {
+			YCorrection = 0;
+			lastHeight = 0;
+			pageCount = 1;
+			pageFooterSize = 0;
+			footerSize = 0;
+			lastGotHeader = false;
+			reqHeight = pageCount * onePageHeight;
+			if (Globals.pageFooterBand != null) {
+				pageFooterSize = getChainHeight(Globals.pageFooterBand);
+			}
+			if (Globals.footerBand != null) {
+				footerSize = getChainHeight(Globals.footerBand);
+			}
+			DataService.FieldList.clear();
+			if (Globals.headerBand != null) {
+				processBand(Globals.headerBand, 1);
+			}
+			if (Globals.pageHeaderBand != null) {
+				processBand(Globals.pageHeaderBand, 1);
+			}
+			for (Band b : Globals.bandList) {
+				if (BandToSkip(b)) continue;
+				processBand(b, 0);
+			}
+			reqHeight = pageCount * onePageHeight;
+			if (Globals.pageFooterBand != null) {
+				YCorrection = (reqHeight - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
+				processBand(Globals.pageFooterBand, 2);
+			}
+			// PAGEH is drawn once on the first page above and repeated at the top of every
+			// new page in handlePageBreak; drawing it again here would overprint HEADER
+			// on single-page reports (where (pageCount - 1) * onePageHeight == 0).
+			if (Globals.footerBand != null) {
+				YCorrection = (reqHeight - Globals.footerBand.getY() - footerSize);
+				processBand(Globals.footerBand, 2);
+			}
+			if (page.getHeight() < reqHeight) {
+				page.pageCount = ((int) Math.ceil((double) reqHeight / (double) onePageHeight));
+				int newHeight = page.pageCount * onePageHeight;
+				page.setBounds(0, 0, pageWidth, newHeight);
+				page.setPreferredSize(new Dimension(pageWidth, newHeight));
+			}
+			content.setSize(new Dimension(pageWidth, page.getHeight()));
+			content.setPreferredSize(content.getSize());
+			content.repaint(2000);
+		} finally {
+			CodeInterpreterService.endRender();
 		}
-		if (Globals.footerBand != null) {
-			footerSize = getChainHeight(Globals.footerBand);
-		}
-		DataService.FieldList.clear();
-		if (Globals.headerBand != null) {
-			processBand(Globals.headerBand, 1);
-		}
-		if (Globals.pageHeaderBand != null) {
-			processBand(Globals.pageHeaderBand, 1);
-		}
-		for (Band b : Globals.bandList) {
-			if (BandToSkip(b)) continue;
-			processBand(b, 0);
-		}
-		reqHeight = pageCount * onePageHeight;
-		if (Globals.pageFooterBand != null) {
-			YCorrection = (reqHeight - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
-			processBand(Globals.pageFooterBand, 2);
-		}
-		// PAGEH is drawn once on the first page above and repeated at the top of every
-		// new page in handlePageBreak; drawing it again here would overprint HEADER
-		// on single-page reports (where (pageCount - 1) * onePageHeight == 0).
-		if (Globals.footerBand != null) {
-			YCorrection = (reqHeight - Globals.footerBand.getY() - footerSize);
-			processBand(Globals.footerBand, 2);
-		}
-		if (page.getHeight() < reqHeight) {
-			page.pageCount = ((int) Math.ceil((double) reqHeight / (double) onePageHeight));
-			int newHeight = page.pageCount * onePageHeight;
-			page.setBounds(0, 0, pageWidth, newHeight);
-			page.setPreferredSize(new Dimension(pageWidth, newHeight));
-		}
-		content.setSize(new Dimension(pageWidth, page.getHeight()));
-		content.setPreferredSize(content.getSize());
-		content.repaint(2000);
 	}
 
 	public ExtPanel getContent() {

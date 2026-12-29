@@ -39,6 +39,71 @@ public class CodeInterpreterService {
 
 	private static List<String> errorSink;
 
+	/** Sentinel for properties whose original value cannot be read. */
+	private static final Object NO_VALUE = new Object();
+
+	/** Undo actions for component/band properties changed by executed band code. */
+	private static final List<Runnable> RESTORE_ACTIONS = new ArrayList<Runnable>();
+	private static int renderDepth;
+	private static List<DBField> savedParameters;
+	private static List<DBField> savedFields;
+
+	/**
+	 * Starts a render session. All component, band and data modifications made by
+	 * {@link #execute(String)} are tracked and rolled back by {@link #endRender()},
+	 * so preview code never leaks into the design state or a subsequent preview.
+	 */
+	public static void beginRender() {
+		if (renderDepth++ > 0) {
+			return;
+		}
+		RESTORE_ACTIONS.clear();
+		savedParameters = copyFields(DataService.Parameters);
+		savedFields = copyFields(DataService.FieldList);
+	}
+
+	/** Rolls back all modifications made since {@link #beginRender()}. */
+	public static void endRender() {
+		if (renderDepth == 0 || --renderDepth > 0) {
+			return;
+		}
+		try {
+			for (int i = RESTORE_ACTIONS.size() - 1; i >= 0; i--) {
+				RESTORE_ACTIONS.get(i).run();
+			}
+		} finally {
+			RESTORE_ACTIONS.clear();
+			if (savedParameters != null) {
+				DataService.Parameters.clear();
+				DataService.Parameters.addAll(savedParameters);
+				savedParameters = null;
+			}
+			if (savedFields != null) {
+				DataService.FieldList.clear();
+				DataService.FieldList.addAll(savedFields);
+				savedFields = null;
+			}
+		}
+	}
+
+	private static List<DBField> copyFields(List<DBField> source) {
+		List<DBField> copy = new ArrayList<DBField>();
+		for (DBField field : source) {
+			DBField item = new DBField();
+			item.Name = field.Name;
+			item.Type = field.Type;
+			item.Value = field.Value;
+			copy.add(item);
+		}
+		return copy;
+	}
+
+	private static void recordRestore(Runnable action) {
+		if (renderDepth > 0) {
+			RESTORE_ACTIONS.add(action);
+		}
+	}
+
 	private static class DataRef {
 		final int source;
 		final String name;
@@ -50,7 +115,16 @@ public class CodeInterpreterService {
 	}
 
 	public static void execute(String code) {
-		run(code, true);
+		if (renderDepth == 0) {
+			beginRender();
+			try {
+				run(code, true);
+			} finally {
+				endRender();
+			}
+		} else {
+			run(code, true);
+		}
 	}
 
 	public static void validate(String code) {
@@ -135,10 +209,40 @@ public class CodeInterpreterService {
 			if (converted == null) {
 				return;
 			}
+			final Object previous = renderDepth > 0 ? readOriginal(c) : NO_VALUE;
+			if (previous != NO_VALUE) {
+				recordRestore(new Runnable() {
+					@Override
+					public void run() {
+						try {
+							setter.invoke(c, previous);
+						} catch (IllegalAccessException | InvocationTargetException e) {
+							error("cannot restore '" + name + "': " + e.getMessage());
+						}
+					}
+				});
+			}
 			try {
 				setter.invoke(c, converted);
 			} catch (IllegalAccessException | InvocationTargetException e) {
 				error("cannot set '" + name + "': " + e.getMessage());
+			}
+		}
+
+		private Object readOriginal(ComponentsInterface c) {
+			if (getter != null) {
+				return get(c);
+			}
+			// Fallback for setter-only properties (e.g. is<Name>()).
+			String suffix = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+			try {
+				return c.getClass().getMethod("is" + suffix).invoke(c);
+			} catch (Exception e) {
+				try {
+					return c.getClass().getMethod("get" + suffix).invoke(c);
+				} catch (Exception ignored) {
+					return NO_VALUE;
+				}
 			}
 		}
 	}
@@ -937,6 +1041,13 @@ public class CodeInterpreterService {
 	private static void applyBandProperty(Band b, String operation, Object value) {
 		String key = normalizeBandPropertyKey(operation);
 		if ("hidden".equals(key)) {
+			final boolean previous = b.isHidden();
+			recordRestore(new Runnable() {
+				@Override
+				public void run() {
+					b.setHidden(previous);
+				}
+			});
 			b.setHidden(toBooleanValue(value, operation));
 			return;
 		}
