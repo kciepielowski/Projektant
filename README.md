@@ -19,7 +19,7 @@ Projektant is a desktop report designer written in Java (Swing). It lets you vis
 
 ## Requirements
 
-- Java 8 (project targets Java 8).
+- Java 25 (project targets Java 25).
 - [okapibarcode-0.5.2.jar](https://github.com/woo-j/OkapiBarcode) (included in `library/`).
 - A JDBC driver for your database, placed in the `drivers/` directory (SQLite and PostgreSQL drivers are included).
 
