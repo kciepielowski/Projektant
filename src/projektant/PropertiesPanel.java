@@ -936,6 +936,10 @@ public class PropertiesPanel {
 			}
 			if (background) {
 				parameterTypes[0] = Color.class;
+				int size = 140;
+				if (!foreground) {
+					size = 280;
+				}
 				try {
 					method = ComponentsInterface.class.getMethod("setBackground", parameterTypes);
 				} catch (NoSuchMethodException | SecurityException e) {
@@ -945,11 +949,15 @@ public class PropertiesPanel {
 				Color c = new Color(cbg.getRed(), cbg.getGreen(), cbg.getBlue(), cbg.getAlpha());
 				if (Objects.isNull(c.getRGB()))
 					c = Color.WHITE;
-				addControlPanelColorChooser(Globals.trans.getString("BACKGROUND"), 140, Globals.TEXT_FIELD_HEIGHT,
+				addControlPanelColorChooser(Globals.trans.getString("BACKGROUND"), size, Globals.TEXT_FIELD_HEIGHT,
 						new JButton(), c, method);
 			}
 			if (foreground) {
 				parameterTypes[0] = Color.class;
+				int size = 140;
+				if (!background) {
+					size = 280;
+				}
 				try {
 					method = ComponentsInterface.class.getMethod("setForeground", parameterTypes);
 				} catch (NoSuchMethodException | SecurityException e) {
@@ -957,7 +965,7 @@ public class PropertiesPanel {
 				}
 				Color cfg = Globals.activeComponent.getForeground();
 				Color c = new Color(cfg.getRed(), cfg.getGreen(), cfg.getBlue(), cfg.getAlpha());
-				addControlPanelColorChooser(Globals.trans.getString("FOREGROUND"), 140, Globals.TEXT_FIELD_HEIGHT,
+				addControlPanelColorChooser(Globals.trans.getString("FOREGROUND"), size, Globals.TEXT_FIELD_HEIGHT,
 						new JButton(), c, method);
 			}
 			if (border) {
@@ -1032,6 +1040,7 @@ public class PropertiesPanel {
 		PMainWindow.propertiesPanel.validate();
 		PMainWindow.propertiesPanel.repaint();
 	}
+	@SuppressWarnings("unused")
 	protected static void setPropertiesPanelBand() {
 		PMainWindow.propertiesPanel.removeAll();
 		@SuppressWarnings("rawtypes")
@@ -1073,8 +1082,8 @@ public class PropertiesPanel {
 				}
 				String selected = Globals.activeBand.getFatherBand() != null
 						? Globals.activeBand.getFatherBand().getName() : Globals.trans.getString("NONE");
-				addControlPanelComboBoxField(Globals.trans.getString("FATHER_BAND"), 90, Globals.TEXT_FIELD_HEIGHT,
-						new JComboBox<String>(), fatherValues.toArray(new String[fatherValues.size()]), 200,
+				addControlPanelComboBoxField(Globals.trans.getString("FATHER_BAND"), 120, Globals.TEXT_FIELD_HEIGHT,
+						new JComboBox<String>(), fatherValues.toArray(new String[fatherValues.size()]), 165,
 						Globals.TEXT_FIELD_HEIGHT, selected, method, true, true);
 			}
 			if (!Globals.activeBand.isGroupBand()) {
@@ -1094,8 +1103,8 @@ public class PropertiesPanel {
 				}
 				String selectedChild = Globals.activeBand.getChildBand() != null
 						? Globals.activeBand.getChildBand().getName() : Globals.trans.getString("NONE");
-				addControlPanelComboBoxField(Globals.trans.getString("CHILD_BAND"), 90, Globals.TEXT_FIELD_HEIGHT,
-						new JComboBox<String>(), childValues.toArray(new String[childValues.size()]), 200,
+				addControlPanelComboBoxField(Globals.trans.getString("CHILD_BAND"), 120, Globals.TEXT_FIELD_HEIGHT,
+						new JComboBox<String>(), childValues.toArray(new String[childValues.size()]), 165,
 						Globals.TEXT_FIELD_HEIGHT, selectedChild, method, true, true);
 			}
 			parameterTypes[0] = int.class;
@@ -1111,7 +1120,7 @@ public class PropertiesPanel {
 			} else {
 				val = Double.toString(px);
 			}
-			addControlPanelTextField(Globals.trans.getString("HEIGHT"), 60, Globals.TEXT_FIELD_HEIGHT, new JTextPane(), 225,
+			addControlPanelTextField(Globals.trans.getString("HEIGHT"), 60, Globals.TEXT_FIELD_HEIGHT, new JTextPane(), 135,
 					Globals.TEXT_FIELD_HEIGHT, val, method, true, true, false);
 			parameterTypes[0] = boolean.class;
 			try {

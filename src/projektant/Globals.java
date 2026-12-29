@@ -73,7 +73,10 @@ public class Globals {
 	/**
 	 * Locale with current language
 	 */
-	public static Locale lang = new Locale("en", "EN");
+	public static Locale lang = new Locale.Builder()
+		    .setLanguage("en")
+		    .setRegion("EN")
+		    .build();
 	/**
 	 * Zoom level
 	 */

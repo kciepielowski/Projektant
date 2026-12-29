@@ -32,6 +32,7 @@ import javax.swing.ScrollPaneLayout;
 
 import projektant.component.Barcode;
 import projektant.component.GraphicComponent;
+import projektant.component.LineComponent;
 import projektant.component.RotatedLabel;
 import projektant.component.ShapeComponent;
 import projektant.component.helpers.ComponentsInterface;
@@ -42,6 +43,7 @@ import projektant.listeners.MouseCheck;
 import projektant.services.AppProperties;
 import projektant.services.DataService;
 import projektant.services.FilesService;
+import projektant.services.ReportPdfService;
 import projektant.services.ReportPrintService;
 import projektant.windows.ComponentsListWindow;
 import projektant.windows.PageSettingsWindow;
@@ -134,16 +136,27 @@ public class PMainWindow extends JFrame {
 		}
 	}
 	/**
-	 * Launch the application, or print a report when called with
-	 * {@code <report.zrpt> <printer name>} (optionally prefixed with {@code --print}).
+	 * Launch the application, or print/export a report when called with
+	 * {@code <report.zrpt> <printer name>} (optionally prefixed with {@code --print})
+	 * or {@code --pdf <report.zrpt> <output.pdf>}.
 	 * Additional {@code name=value} (or {@code name = value}) arguments are saved
 	 * to {@link DataService#Parameters}.
 	 */
 	public static void main(String[] args) {
 		String reportFile = null;
 		String printerName = null;
+		String pdfFile = null;
 		int paramStart = 0;
-		if (args.length > 0 && "--print".equalsIgnoreCase(args[0])) {
+		DataService.setParameter("WHERE", "1=1");
+		if (args.length > 0 && "--pdf".equalsIgnoreCase(args[0])) {
+			if (args.length < 3) {
+				printUsageAndExit();
+				return;
+			}
+			reportFile = args[1];
+			pdfFile = args[2];
+			paramStart = 3;
+		} else if (args.length > 0 && "--print".equalsIgnoreCase(args[0])) {
 			if (args.length < 3) {
 				printUsageAndExit();
 				return;
@@ -168,9 +181,13 @@ public class PMainWindow extends JFrame {
 		if (reportFile != null) {
 			System.setProperty("java.awt.headless", "true");
 			try {
-				ReportPrintService.printReport(reportFile, printerName);
+				if (pdfFile != null) {
+					ReportPdfService.exportPdf(reportFile, pdfFile);
+				} else {
+					ReportPrintService.printReport(reportFile, printerName);
+				}
 			} catch (Exception e) {
-				System.err.println("Print failed: " + e.getMessage());
+				System.err.println((pdfFile != null ? "PDF export failed: " : "Print failed: ") + e.getMessage());
 				e.printStackTrace();
 				System.exit(1);
 			}
@@ -190,7 +207,7 @@ public class PMainWindow extends JFrame {
 		});
 	}
 	private static void printUsageAndExit() {
-		System.err.println("Usage: java projektant.PMainWindow [<report.zrpt> <printer name> | --print <report.zrpt> <printer name>] [param=value ...]");
+		System.err.println("Usage: java projektant.PMainWindow [--pdf <report.zrpt> <output.pdf> | <report.zrpt> <printer name> | --print <report.zrpt> <printer name>] [param=value ...]");
 		System.exit(2);
 	}
 	private static boolean looksLikeParameter(String arg) {
@@ -253,16 +270,25 @@ public class PMainWindow extends JFrame {
 		if(lang != null) {
 			switch(lang.toUpperCase()) {
 			case "PL":
-				Globals.lang = new Locale("pl", "PL");
+				Globals.lang = new Locale.Builder()
+					    .setLanguage("pl")
+					    .setRegion("PL")
+					    .build();
 				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
 				Locale.setDefault(Locale.forLanguageTag("PL"));
 				if (!GraphicsEnvironment.isHeadless()) {
-					JFileChooser.setDefaultLocale(new Locale("Polish", "Poland"));
+					JFileChooser.setDefaultLocale(new Locale.Builder()
+						    .setLanguage("pl")
+						    .setRegion("PL")
+						    .build());
 				}
 				break;
 			case "EN":
 			default:
-				Globals.lang = new Locale("en", "EN");
+				Globals.lang = new Locale.Builder()
+					    .setLanguage("en")
+					    .setRegion("EN")
+					    .build();
 				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
 				Locale.setDefault(Locale.ENGLISH);
 				if (!GraphicsEnvironment.isHeadless()) {
@@ -334,9 +360,11 @@ public class PMainWindow extends JFrame {
 		addMenuButton("/resize.png", "Resize", MouseMode.RESIZE, null);
 		addMenuButton("/label.png", "Label", MouseMode.COMPONENT, RotatedLabel.class);
 		addMenuButton("/shape.png", "Shape", MouseMode.COMPONENT, ShapeComponent.class);
+		addMenuButton("/line.png", "Line", MouseMode.COMPONENT, LineComponent.class);
 		addMenuButton("/barcode.png", "Barcode", MouseMode.COMPONENT, Barcode.class);
 		addMenuButton("/graphics.png", "Graphics", MouseMode.COMPONENT, GraphicComponent.class);
 	}
+	@SuppressWarnings("unused")
 	private void createMenuBar() {
 		if (menuBar != null) {
 			requestFocusInWindow();
@@ -352,7 +380,7 @@ public class PMainWindow extends JFrame {
 			menuBar = new JMenuBar();
 		JMenu jMenu = new JMenu(Globals.trans.getString("FILE"));
 		JMenuItem menuItem = new JMenuItem(Globals.trans.getString("OPEN"));
-		menuItem.addActionListener(e -> {
+		menuItem.addActionListener((e) -> {
 			FilesService.OpenReport();
 		});
 		jMenu.add(menuItem);
@@ -427,7 +455,10 @@ public class PMainWindow extends JFrame {
 		jMenu = new JMenu(Globals.trans.getString("LANGUAGE"));
 		menuItem = new JMenuItem("English");
 		menuItem.addActionListener(e -> {
-			Globals.lang = new Locale("en", "EN");
+			Globals.lang = new Locale.Builder()
+				    .setLanguage("en")
+				    .setRegion("EN")
+				    .build();;
 			Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
 			AppProperties.properties.setProperty("LANG", "EN");
 			AppProperties.saveProperties();
@@ -449,12 +480,18 @@ public class PMainWindow extends JFrame {
 		jMenu.add(menuItem);
 		menuItem = new JMenuItem("Polski");
 		menuItem.addActionListener(e -> {
-			Globals.lang = new Locale("pl", "PL");
+			Globals.lang = new Locale.Builder()
+				    .setLanguage("pl")
+				    .setRegion("PL")
+				    .build();
 			Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
 			AppProperties.properties.setProperty("LANG", "PL");
 			AppProperties.saveProperties();
 			Locale.setDefault(Locale.forLanguageTag("PL"));
-			JFileChooser.setDefaultLocale(new Locale("Polish", "Poland"));
+			JFileChooser.setDefaultLocale(new Locale.Builder()
+				    .setLanguage("pl")
+				    .setRegion("PL")
+				    .build());
 			Globals.pageSizeList = new String [] { "Niestandardowe", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
 					,"B0", "B1", "B2", "B3", "B4", "B5"
 					,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
