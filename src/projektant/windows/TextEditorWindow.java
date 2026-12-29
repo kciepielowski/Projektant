@@ -45,7 +45,7 @@ public class TextEditorWindow extends JDialog {
 		case BAND_CODE:
 			this.setTitle(Globals.trans.getString("CODE_EDITOR"));
 			field.setText(Globals.activeBand.getCode());
-			btn.addActionListener(e -> {
+			btn.addActionListener(_ -> {
 				Globals.activeBand.setCode(field.getText());
 				this.dispose();
 			});
@@ -56,7 +56,7 @@ public class TextEditorWindow extends JDialog {
 			testBtn.setText("Test");
 			this.add(testBtn, BorderLayout.NORTH);
 			final Popup[] validationPopup = { null };
-			testBtn.addActionListener(e -> {
+			testBtn.addActionListener(_ -> {
 				if (validationPopup[0] != null) {
 					validationPopup[0].hide();
 					validationPopup[0] = null;
@@ -91,7 +91,7 @@ public class TextEditorWindow extends JDialog {
 					final Popup popup = PopupFactory.getSharedInstance().getPopup(testBtn, label, p.x, p.y + testBtn.getHeight() + 4);
 					validationPopup[0] = popup;
 					popup.show();
-					Timer timer = new Timer(5000, ev -> {
+					Timer timer = new Timer(5000, _ -> {
 						if (validationPopup[0] == popup) {
 							popup.hide();
 							validationPopup[0] = null;
@@ -108,7 +108,7 @@ public class TextEditorWindow extends JDialog {
 		case BAND_SQL:
 			this.setTitle(Globals.trans.getString("SQL_EDITOR"));
 			field.setText(Globals.activeBand.getSql());
-			btn.addActionListener(e -> {
+			btn.addActionListener(_ -> {
 				Globals.activeBand.setSql(field.getText());
 				this.dispose();
 			});
@@ -116,7 +116,7 @@ public class TextEditorWindow extends JDialog {
 		case COMPONENT_TEXT:
 			this.setTitle(Globals.trans.getString("TEXT_EDITOR"));
 			field.setText(Globals.activeComponent.getText());
-			btn.addActionListener(e -> {
+			btn.addActionListener(_ -> {
 				Globals.activeComponent.setText(field.getText());
 				this.dispose();
 			});

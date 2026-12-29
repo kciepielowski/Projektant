@@ -104,7 +104,7 @@ public class ComponentsListWindow extends JDialog {
 		btn.setBorder(Globals.borderDefault);
 		btn.setText(Globals.trans.getString("CLOSE"));
 		this.add(btn, BorderLayout.SOUTH);
-		btn.addActionListener(e -> {
+		btn.addActionListener(_ -> {
 			this.dispose();
 		});
 		setVisible(true);

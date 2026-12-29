@@ -24,7 +24,7 @@ public class SqlTestWindow extends JDialog {
 		btn.setBorder(Globals.borderDefault);
 		btn.setText("TEST");
 		this.add(btn, BorderLayout.SOUTH);
-		btn.addActionListener(e -> {
+		btn.addActionListener(_ -> {
 			new SqlFieldDescriptionWindow(field.getText());
 			new SqlSelectResultWindow(field.getText());
 		});

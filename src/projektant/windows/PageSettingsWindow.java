@@ -108,7 +108,7 @@ public class PageSettingsWindow extends JDialog {
 		c.gridx = 0;
 		c.gridwidth = 4;
 		this.add(button, c);
-		button.addActionListener(e -> {
+		button.addActionListener(_ -> {
 			if (landscape.isSelected()) {
 				Globals.page.setBounds(0, 0, Integer.parseInt(y.getText()) * 5, Integer.parseInt(x.getText()) * 5 * Globals.page.pageCount);
 			}
@@ -128,7 +128,7 @@ public class PageSettingsWindow extends JDialog {
 		c.gridx = 5;
 		c.gridwidth = 4;
 		this.add(button, c);
-		button.addActionListener(e -> {
+		button.addActionListener(_ -> {
 			this.dispose();
 		});
 		size.addActionListener(new ActionListener() {

@@ -37,7 +37,7 @@ public class PropertiesEditorWindow extends JDialog {
 		JButton btn = new JButton();
 		btn.setText(Globals.trans.getString("SAVE"));
 		this.add(btn);
-		btn.addActionListener(e -> {
+		btn.addActionListener(_ -> {
 			AppProperties.properties.setProperty("JDBC.URL", connectString.getText());
 			AppProperties.properties.setProperty("USERNAME", username.getText());
 			try {
@@ -59,7 +59,7 @@ public class PropertiesEditorWindow extends JDialog {
 		btn = new JButton();
 		btn.setText(Globals.trans.getString("CANCEL"));
 		this.add(btn);
-		btn.addActionListener(e -> {
+		btn.addActionListener(_ -> {
 			this.dispose();
 		});
 		AppProperties.readProperties();
