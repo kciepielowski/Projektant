@@ -76,7 +76,7 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 	public void componentResize(ComponentsInterface c, int X, int Y) {
 		c.setSize(c.getWidth() + X, c.getHeight() + Y);
 	}
-	@SuppressWarnings("unlikely-arg-type")
+	@SuppressWarnings({ "unlikely-arg-type", "unused" })
 	private void displayPopupMenu(int x, int y) {
 		JPopupMenu popMenu = new JPopupMenu();
 		if (Globals.activeComponent != null) {

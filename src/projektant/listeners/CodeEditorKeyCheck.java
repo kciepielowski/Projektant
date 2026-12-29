@@ -1,8 +1,8 @@
 package projektant.listeners;
 
-import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
+import java.awt.geom.Rectangle2D;
 import java.util.List;
 
 import javax.swing.JMenuItem;
@@ -69,6 +69,7 @@ public class CodeEditorKeyCheck implements KeyListener {
 	@Override
 	public void keyTyped(KeyEvent e) {}
 
+	@SuppressWarnings("unused")
 	private void showSuggestions(List<String> suggestions) {
 		JPopupMenu popup = new JPopupMenu();
 		for (String suggestion : suggestions) {
@@ -77,9 +78,9 @@ public class CodeEditorKeyCheck implements KeyListener {
 			popup.add(item);
 		}
 		try {
-			Rectangle caret = TextEditorWindow.field.modelToView(TextEditorWindow.field.getCaretPosition());
+			Rectangle2D caret = TextEditorWindow.field.modelToView2D(TextEditorWindow.field.getCaretPosition());
 			if (caret != null) {
-				popup.show(TextEditorWindow.field, caret.x, caret.y + caret.height);
+				popup.show(TextEditorWindow.field, (int)caret.getX(), (int) (caret.getY() + caret.getY()));
 				TextEditorWindow.field.requestFocusInWindow();
 			}
 		} catch (BadLocationException e) {
