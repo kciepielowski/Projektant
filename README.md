@@ -13,7 +13,7 @@ Projektant is a desktop report designer written in Java (Swing). It lets you vis
 - Component scripting (`code`) with a small expression/assignment language for conditional formatting and property changes.
 - Preview and printing.
 - Headless command-line printing of a saved report to a named printer.
-- PDF export via [OpenPDF](https://github.com/librepdf/openpdf)
+- Headless command-line PDF export via [OpenPDF](https://github.com/LibrePDF/OpenPDF).
 - UI language: English and Polish.
 - Units: px / mm / cm.
 
@@ -21,6 +21,7 @@ Projektant is a desktop report designer written in Java (Swing). It lets you vis
 
 - Java 25 (project targets Java 25).
 - [okapibarcode-0.5.2.jar](https://github.com/woo-j/OkapiBarcode) (included in `library/`).
+- [openpdf-1.3.45.jar](https://github.com/LibrePDF/OpenPDF) (included in `library/`, LGPL/MPL; used for PDF export).
 - A JDBC driver for your database, placed in the `drivers/` directory (SQLite and PostgreSQL drivers are included).
 
 ## Project layout
@@ -31,15 +32,27 @@ Projektant is a desktop report designer written in Java (Swing). It lets you vis
 - `drivers/` - JDBC driver jars loaded at runtime.
 - `projektant.config` - application settings (JDBC URL, user, language, unit).
 
-## Command-line printing
+## Command-line printing and PDF export
 
 A saved report can be printed without opening the GUI:
 
 ```text
-java --jar projektant.jar <report.zrpt> <printer name> [param=value ...]
+java -jar Projektant.jar [--print] <report.zrpt> <printer name> [param=value ...]
 ```
 
-Additional `name=value` arguments are passed to the report as parameters.
+or exported directly to a PDF file (no printer required):
+
+```text
+java -jar Projektant.jar --pdf <report.zrpt> <output.pdf> [param=value ...]
+```
+
+When running from compiled classes instead of a re-exported `Projektant.jar`:
+
+```text
+java -cp "bin;resources;library/okapibarcode-0.5.2.jar;library/openpdf-1.3.45.jar" projektant.PMainWindow --pdf <report.zrpt> <output.pdf> [param=value ...]
+```
+
+Additional `name=value` arguments are passed to the report as parameters. Re-export `Projektant.jar` from Eclipse after adding `library/openpdf-1.3.45.jar` so the runnable JAR contains OpenPDF, or run from compiled classes as shown above.
 
 ## Report format
 
