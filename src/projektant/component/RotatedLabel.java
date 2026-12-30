@@ -55,6 +55,8 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	public Shape shape;
 	private ComponentBorder borderU, borderD, borderL, borderR;
 	private String contentType = "TEXT";
+	private String dateFormat = "";
+	private String numberFormat = "";
 	private boolean printVisible = true;
 	public RotatedLabel(int rot, int sx,int sy,int w, int h) {
 		super();
@@ -184,6 +186,10 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 		return borderD;
 	}
 	@Override
+	public String getDateFormat() {
+		return dateFormat;
+	}
+	@Override
 	public String getFontName() {
 		Font font = super.getFont();
 		return font.getName();
@@ -211,6 +217,10 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	@Override
 	public String getName() {
 		return fieldName;
+	}
+	@Override
+	public String getNumberFormat() {
+		return numberFormat;
 	}
 	@Override
 	public ComponentBorder getRightBorder() {
@@ -256,6 +266,7 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	public boolean gotRotation(){return true;}
 	public boolean gotSize(){return true;}
 	public boolean gotText() {return true;}
+	public boolean gotValueFormat(){return true;}
 	public boolean gotVerticalAlignment(){return true;}
 	@Override
 	public boolean isFontBold() {
@@ -309,6 +320,10 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 			text += String.valueOf(count++);
 		}
 		this.fieldName = text;
+	}
+	@Override
+	public void setDateFormat(String format) {
+		dateFormat = format == null ? "" : format;
 	}
 	@Override
 	public void setDownBorder(ComponentBorder cb) {
@@ -445,6 +460,10 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 				this.setBand(null);
 			}
 		}
+	}
+	@Override
+	public void setNumberFormat(String format) {
+		numberFormat = format == null ? "" : format;
 	}
 	@Override
 	public void setName(String fieldName) {

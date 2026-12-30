@@ -41,6 +41,20 @@ public abstract interface ComponentsInterface extends Cloneable {
 				name.appendChild(document.createTextNode(getText()));
 				root.appendChild(name);
 			}
+			if(gotText() && gotValueFormat()) {
+				String dateFormat = getDateFormat();
+				if(dateFormat != null && !dateFormat.isEmpty()) {
+					Element el = document.createElement("DATEFORMAT");
+					el.setAttribute("Value", dateFormat);
+					root.appendChild(el);
+				}
+				String numberFormat = getNumberFormat();
+				if(numberFormat != null && !numberFormat.isEmpty()) {
+					Element el = document.createElement("NUMBERFORMAT");
+					el.setAttribute("Value", numberFormat);
+					root.appendChild(el);
+				}
+			}
 			if(gotFont()) {
 				Element font = document.createElement("FONT");
 				font.setAttribute("Name", getFontName());
@@ -174,6 +188,9 @@ public abstract interface ComponentsInterface extends Cloneable {
 	public default String getFontName(){return "";}
 	public default float getFontSize(){return 0;}
 	public abstract Color getForeground();
+	public default String getDateFormat(){return "";}
+	public default String getNumberFormat(){return "";}
+	public default boolean gotValueFormat(){return false;}
 	public abstract int getHeight();
 	public default String getHorizontalAlignment() {return "";}
 	public default ComponentBorder getLeftBorder() {return new ComponentBorder();}
@@ -203,6 +220,7 @@ public abstract interface ComponentsInterface extends Cloneable {
 	public abstract void setBackground(Color color);
 	public abstract void setBand(Band b);
 	public abstract void setBorder(Border b);
+	public default void setDateFormat(String format){}
 	public default void setDownBorder(ComponentBorder cb) {}
 	public default void setFont(Font font){}
 	public default void setFontBold(boolean bold){}
@@ -210,8 +228,13 @@ public abstract interface ComponentsInterface extends Cloneable {
 	public default void setFontName(String name){}
 	public default void setFontSize(float size){}
 	public abstract void setForeground(Color color);
+	public default void setNumberFormat(String format){}
 	public default void setFromNode (Node node){
 		try {
+			if(gotValueFormat()) {
+				setDateFormat("");
+				setNumberFormat("");
+			}
 			if(gotRotation()) {
 				Node rot = node.getAttributes().getNamedItem("Rotation");
 				if( rot != null) {
@@ -226,6 +249,22 @@ public abstract interface ComponentsInterface extends Cloneable {
 				case "TEXT":
 					if(gotText()) {
 						setText(childNode.getTextContent());
+					}
+					break;
+				case "DATEFORMAT":
+					if(gotValueFormat()) {
+						Node value = childNode.getAttributes().getNamedItem("Value");
+						if(value != null) {
+							setDateFormat(value.getNodeValue());
+						}
+					}
+					break;
+				case "NUMBERFORMAT":
+					if(gotValueFormat()) {
+						Node value = childNode.getAttributes().getNamedItem("Value");
+						if(value != null) {
+							setNumberFormat(value.getNodeValue());
+						}
 					}
 					break;
 				case "FONT":
@@ -251,7 +290,7 @@ public abstract interface ComponentsInterface extends Cloneable {
 					}
 					break;
 				case "FOREGROUND":
-					if(gotBackground()) {
+					if(gotForeground()) {
 						String r = childNode.getAttributes().getNamedItem("R").getNodeValue();
 						String g = childNode.getAttributes().getNamedItem("G").getNodeValue();
 						String b = childNode.getAttributes().getNamedItem("B").getNodeValue();

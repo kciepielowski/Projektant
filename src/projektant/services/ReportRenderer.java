@@ -1,6 +1,7 @@
 package projektant.services;
 
 import java.awt.Dimension;
+import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -35,6 +36,8 @@ public class ReportRenderer {
 	private final ExtPanel page;
 	private final int pageWidth;
 	private final int onePageHeight;
+	private final int marginTop;
+	private final int marginBottom;
 	private ComponentsInterface componentPointer;
 	private int YCorrection;
 	private int lastHeight;
@@ -54,6 +57,8 @@ public class ReportRenderer {
 		content.add(page, 0);
 		pageWidth = Globals.page.getWidth();
 		onePageHeight = Globals.page.getHeight() / Globals.page.pageCount;
+		marginTop = Globals.marginTop;
+		marginBottom = Globals.marginBottom;
 		page.setBounds(0, 0, pageWidth, onePageHeight);
 		page.setPreferredSize(new Dimension(pageWidth, onePageHeight));
 		page.setLayout(null);
@@ -87,14 +92,14 @@ public class ReportRenderer {
 			}
 			reqHeight = pageCount * onePageHeight;
 			if (Globals.pageFooterBand != null) {
-				YCorrection = (reqHeight - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
+				YCorrection = (reqHeight - marginBottom - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
 				processBand(Globals.pageFooterBand, 2);
 			}
 			// PAGEH is drawn once on the first page above and repeated at the top of every
 			// new page in handlePageBreak; drawing it again here would overprint HEADER
 			// on single-page reports (where (pageCount - 1) * onePageHeight == 0).
 			if (Globals.footerBand != null) {
-				YCorrection = (reqHeight - Globals.footerBand.getY() - footerSize);
+				YCorrection = (reqHeight - marginBottom - Globals.footerBand.getY() - footerSize);
 				processBand(Globals.footerBand, 2);
 			}
 			if (page.getHeight() < reqHeight) {
@@ -135,76 +140,265 @@ public class ReportRenderer {
 		return page.getHeight();
 	}
 
-	private String setBindVariables(String sql, List<String> bindVariables) {
-		bindVariables.clear();
-		String newSql = sql;
-		String word = "";
-		boolean start = false;
-		for(int i = 0; i < sql.length(); i++) {
+	/** A literal extracted from a parameter value, to be bound through a JDBC '?' placeholder. */
+	private static class BindValue {
+		final String value;
+		final boolean numeric;
+		final boolean decimal;
+
+		private BindValue(String value, boolean numeric, boolean decimal) {
+			this.value = value;
+			this.numeric = numeric;
+			this.decimal = decimal;
+		}
+
+		static BindValue text(String value) {
+			return new BindValue(value, false, false);
+		}
+
+		static BindValue number(String value) {
+			boolean decimal = value.indexOf('.') >= 0 || value.indexOf('e') >= 0 || value.indexOf('E') >= 0;
+			return new BindValue(value, true, decimal);
+		}
+
+		static BindValue missing() {
+			return new BindValue(null, false, false);
+		}
+	}
+
+	private static boolean isWordChar(char c) {
+		return Character.isLetterOrDigit(c) || c == '_';
+	}
+
+	private static boolean isNumericLiteral(String value) {
+		if (value == null || value.isEmpty()) {
+			return false;
+		}
+		int start = 0;
+		char first = value.charAt(0);
+		if (first == '-' || first == '+') {
+			start = 1;
+		}
+		boolean numericStart = start < value.length() && (Character.isDigit(value.charAt(start))
+				|| (value.charAt(start) == '.' && start + 1 < value.length()
+						&& Character.isDigit(value.charAt(start + 1))));
+		return numericStart && scanNumber(value, 0) == value.length();
+	}
+
+	/** True when a parameter value holds SQL syntax rather than a single scalar value. */
+	private static boolean looksLikeSqlFragment(String value) {
+		if (value.indexOf('\'') >= 0 || value.indexOf('=') >= 0 || value.indexOf('<') >= 0
+				|| value.indexOf('>') >= 0 || value.indexOf('(') >= 0 || value.indexOf(')') >= 0) {
+			return true;
+		}
+		String upper = " " + value.toUpperCase() + " ";
+		for (String keyword : new String[] { "AND", "OR", "LIKE", "IN", "IS", "BETWEEN", "NOT", "NULL" }) {
+			if (upper.contains(" " + keyword + " ")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static DBField findByName(List<DBField> fields, String name) {
+		for (DBField field : fields) {
+			if (field.Name != null && field.Name.equalsIgnoreCase(name)) {
+				return field;
+			}
+		}
+		return null;
+	}
+
+	private static int copyQuotedLiteral(String sql, int start, StringBuilder out) {
+		out.append('\'');
+		int i = start + 1;
+		while (i < sql.length()) {
 			char c = sql.charAt(i);
-			if(start) {
-				if (Character.isLetterOrDigit(c) || c == '_') {
-					word += c;
-				} else {
-					start = false;
-					bindVariables.add(word);
-					newSql = newSql.replaceFirst(":" + word, "?");
+			out.append(c);
+			i++;
+			if (c == '\'') {
+				if (i < sql.length() && sql.charAt(i) == '\'') {
+					out.append('\'');
+					i++;
+					continue;
+				}
+				break;
+			}
+		}
+		return i;
+	}
+
+	/**
+	 * Replaces {@code :NAME} placeholders in the SQL template and collects the
+	 * literal values that must be bound through JDBC {@code ?} parameters.
+	 * A DataService.Parameters entry may contain a whole WHERE fragment (e.g.
+	 * {@code ID = 5 AND NAME = 'Jan'}): numeric and single-quoted literals become
+	 * bind variables while the remaining SQL text goes straight into the query.
+	 * FieldList values and plain scalar parameters stay bound as one value.
+	 */
+	private String setBindVariables(String sql, List<BindValue> bindVariables) {
+		bindVariables.clear();
+		StringBuilder newSql = new StringBuilder();
+		int i = 0;
+		while (i < sql.length()) {
+			char c = sql.charAt(i);
+			if (c == '\'') {
+				i = copyQuotedLiteral(sql, i, newSql);
+				continue;
+			}
+			if (c == ':' && i + 1 < sql.length() && isWordChar(sql.charAt(i + 1))) {
+				int end = i + 1;
+				while (end < sql.length() && isWordChar(sql.charAt(end))) {
+					end++;
+				}
+				appendParameter(sql.substring(i + 1, end), newSql, bindVariables);
+				i = end;
+				continue;
+			}
+			newSql.append(c);
+			i++;
+		}
+		return newSql.toString();
+	}
+
+	private void appendParameter(String name, StringBuilder newSql, List<BindValue> bindVariables) {
+		DBField field = findByName(DataService.FieldList, name);
+		boolean fromParameters = false;
+		if (field == null) {
+			field = findByName(DataService.Parameters, name);
+			fromParameters = true;
+		}
+		if (field == null || field.Value == null) {
+			newSql.append('?');
+			bindVariables.add(BindValue.missing());
+			return;
+		}
+		String value = field.Value;
+		if (fromParameters && looksLikeSqlFragment(value)) {
+			appendSqlFragment(value, newSql, bindVariables);
+		} else {
+			newSql.append('?');
+			boolean declaredString = "java.lang.String".equals(field.Type) || "String".equals(field.Type);
+			if (!declaredString && isNumericLiteral(value)) {
+				bindVariables.add(BindValue.number(value));
+			} else {
+				bindVariables.add(BindValue.text(value));
+			}
+		}
+	}
+
+	private static int scanNumber(String value, int start) {
+		int i = start;
+		if (value.charAt(i) == '-' || value.charAt(i) == '+') {
+			i++;
+		}
+		int intStart = i;
+		while (i < value.length() && Character.isDigit(value.charAt(i))) {
+			i++;
+		}
+		int digits = i - intStart;
+		if (i < value.length() && value.charAt(i) == '.') {
+			int dot = i;
+			i++;
+			int fracStart = i;
+			while (i < value.length() && Character.isDigit(value.charAt(i))) {
+				i++;
+			}
+			if (i > fracStart) {
+				digits += i - fracStart;
+			} else {
+				i = dot;
+			}
+		}
+		if (digits == 0) {
+			return start;
+		}
+		if (i < value.length() && (value.charAt(i) == 'e' || value.charAt(i) == 'E')) {
+			int j = i + 1;
+			if (j < value.length() && (value.charAt(j) == '+' || value.charAt(j) == '-')) {
+				j++;
+			}
+			if (j < value.length() && Character.isDigit(value.charAt(j))) {
+				i = j;
+				while (i < value.length() && Character.isDigit(value.charAt(i))) {
+					i++;
 				}
 			}
-			if (c == ':') {
-				word = "";
-				start = true;
+		}
+		return i;
+	}
+
+	private static void appendSqlFragment(String value, StringBuilder newSql, List<BindValue> bindVariables) {
+		int i = 0;
+		while (i < value.length()) {
+			char c = value.charAt(i);
+			if (c == '\'') {
+				StringBuilder literal = new StringBuilder();
+				i++;
+				while (i < value.length()) {
+					char q = value.charAt(i);
+					if (q == '\'') {
+						if (i + 1 < value.length() && value.charAt(i + 1) == '\'') {
+							literal.append('\'');
+							i += 2;
+							continue;
+						}
+						i++;
+						break;
+					}
+					literal.append(q);
+					i++;
+				}
+				newSql.append('?');
+				bindVariables.add(BindValue.text(literal.toString()));
+				continue;
 			}
+			boolean prevWordOrDot = i > 0 && (isWordChar(value.charAt(i - 1)) || value.charAt(i - 1) == '.');
+			boolean numberStart = !prevWordOrDot && (Character.isDigit(c)
+					|| (c == '.' && i + 1 < value.length() && Character.isDigit(value.charAt(i + 1)))
+					|| (c == '-' && i + 1 < value.length() && Character.isDigit(value.charAt(i + 1))));
+			if (numberStart) {
+				int start = i;
+				int end = scanNumber(value, i);
+				if (end > start) {
+					if (end < value.length() && isWordChar(value.charAt(end))) {
+						while (end < value.length() && isWordChar(value.charAt(end))) {
+							end++;
+						}
+						newSql.append(value, start, end);
+					} else {
+						newSql.append('?');
+						bindVariables.add(BindValue.number(value.substring(start, end)));
+					}
+					i = end;
+					continue;
+				}
+			}
+			newSql.append(c);
+			i++;
 		}
-		if (start) {
-			bindVariables.add(word);
-			newSql = newSql.replaceFirst(":" + word, "?");
-		}
-		return newSql;
 	}
 
 	private PreparedStatement prepareStatmentWithBindVariables(String sqlTemplate) {
 		Globals.ConnectToDB();
-		List<String> bindVariables = new ArrayList<String>();
+		List<BindValue> bindVariables = new ArrayList<BindValue>();
 		String sql = setBindVariables(sqlTemplate, bindVariables);
 		try {
 			PreparedStatement pstmt = Globals.connection.prepareStatement(sql);
 			int idx = 1;
-			for (String s : bindVariables)
-			{
-				boolean found = false;
-				for (DBField dbf : DataService.Parameters) {
-					if (dbf.Name.toUpperCase().equals(s.toUpperCase()))
-					{
-						found = true;
-						switch(dbf.Type) {
-						case "java.lang.String":
-							pstmt.setString(idx, dbf.Value);
-							break;
-						default :
-							pstmt.setLong(idx, Long.parseLong(dbf.Value));
-							break;
-						}
-						break;
-					}
-				}
-				for (DBField dbf : DataService.FieldList) {
-					if (dbf.Name.toUpperCase().equals(s.toUpperCase())) {
-						found = true;
-						switch(dbf.Type) {
-						case "java.lang.String":
-							pstmt.setString(idx, dbf.Value);
-							break;
-						default :
-							pstmt.setLong(idx, Long.parseLong(dbf.Value));
-							break;
-						}
-						break;
-					}
-				}
-				if(!found) {
+			for (BindValue bind : bindVariables) {
+				if (bind.value == null) {
 					pstmt.setNull(idx, java.sql.Types.NULL);
+				} else if (bind.numeric) {
+					if (bind.decimal) {
+						pstmt.setBigDecimal(idx, new BigDecimal(bind.value));
+					} else {
+						pstmt.setLong(idx, Long.parseLong(bind.value));
+					}
+				} else {
+					pstmt.setString(idx, bind.value);
 				}
+				idx++;
 			}
 			pstmt.execute();
 			return pstmt;
@@ -221,6 +415,11 @@ public class ReportRenderer {
 				DBField field = new DBField();
 				field.Name = resultmd.getColumnName(j);
 				field.Type = resultmd.getColumnClassName(j);
+				try {
+					field.RawValue = result.getObject(j);
+				} catch (SQLException e) {
+					field.RawValue = null;
+				}
 				field.Value = result.getString(j);
 				if (field.Value == null) {
 					field.Value = "";
@@ -301,11 +500,8 @@ public class ReportRenderer {
 					String text = componentPointer.getText();
 					List<DBField> replacements = new ArrayList<DBField>(DataService.FieldList);
 					replacements.addAll(DataService.Parameters);
-					// Substitute longer names first so a prefix (e.g. :ID) does not replace part of :ID2.
-					replacements.sort((first, second) -> Integer.compare(second.Name.toUpperCase().length(), first.Name.toUpperCase().length()));
-					for (DBField dbf : replacements) {
-						text = text.replace(":"+dbf.Name.toUpperCase(), dbf.Value);
-					}
+					text = FieldFormatter.applyPlaceholders(text, replacements,
+							componentPointer.getDateFormat(), componentPointer.getNumberFormat());
 					componentPointer.setText(text);
 				}
 				content.add((java.awt.Component) componentPointer);
@@ -320,15 +516,15 @@ public class ReportRenderer {
 	private void handlePageBreak(Band b, int special) {
 		lastGotHeader = false;
 		if (pageFooterSize > 0 && Globals.pageFooterBand != null && !Globals.pageFooterBand.isHidden()) {
-			YCorrection = ((pageCount * onePageHeight) - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
+			YCorrection = ((pageCount * onePageHeight) - marginBottom - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
 			processBand(Globals.pageFooterBand, 2);
 		}
 		if (Globals.pageHeaderBand != null && !Globals.pageHeaderBand.isHidden() && special != 3) {
-			YCorrection = (reqHeight - Globals.pageHeaderBand.getY());
+			YCorrection = (reqHeight + marginTop - Globals.pageHeaderBand.getY());
 			processBand(Globals.pageHeaderBand, 3);
 			lastGotHeader = true;
 		} else {
-			YCorrection = (reqHeight - b.getY());
+			YCorrection = (reqHeight + marginTop - b.getY());
 		}
 		pageCount++;
 		reqHeight = pageCount * onePageHeight;
@@ -387,7 +583,7 @@ public class ReportRenderer {
 						List<Band> openingHeaders = (groupingActive && startLevel >= 0)
 								? concatLevels(headersByLevel, startLevel, groupLevels - 1, 1) : new ArrayList<Band>();
 						int groupHHeight = totalBandHeight(openingHeaders);
-						if ((reqHeight) < (b.getY() + YCorrection + groupHHeight + totalHeight + pageFooterSize + footerSize) && special != 2) {
+						if ((reqHeight - marginBottom) < (b.getY() + YCorrection + groupHHeight + totalHeight + pageFooterSize + footerSize) && special != 2) {
 							handlePageBreak(b, special);
 						}
 						if (startLevel >= 0) {
@@ -408,7 +604,7 @@ public class ReportRenderer {
 				}
 			} else {
 				if (special > 0) {
-					if ((reqHeight) < (b.getY() + YCorrection + totalHeight + pageFooterSize + footerSize) && special != 2 && special != 3) {
+					if ((reqHeight - marginBottom) < (b.getY() + YCorrection + totalHeight + pageFooterSize + footerSize) && special != 2 && special != 3) {
 						handlePageBreak(b, special);
 					}
 					drawBandWithChild(b, doc, root, YCorrection);
@@ -491,6 +687,7 @@ public class ReportRenderer {
 			item.Name = field.Name;
 			item.Type = field.Type;
 			item.Value = field.Value;
+			item.RawValue = field.RawValue;
 			copy.add(item);
 		}
 		return copy;

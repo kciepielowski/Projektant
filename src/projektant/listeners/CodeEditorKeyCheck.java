@@ -16,7 +16,8 @@ public class CodeEditorKeyCheck implements KeyListener {
 	private int carretPos;
 	public CodeEditorKeyCheck() {}
 	@Override
-	public void keyPressed(KeyEvent e) {}
+	public void keyPressed(KeyEvent e) {
+	}
 	@Override
 	public void keyReleased(KeyEvent e) {
 		switch (e.getKeyChar()) {

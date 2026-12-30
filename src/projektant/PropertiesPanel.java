@@ -25,6 +25,7 @@ import javax.swing.JColorChooser;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
+import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.JTextPane;
 import javax.swing.ScrollPaneConstants;
@@ -36,7 +37,9 @@ import projektant.component.helpers.ZIndexComparator;
 import projektant.enums.BandType;
 import projektant.enums.Directions;
 import projektant.services.AppProperties;
+import projektant.services.FieldFormatter;
 import projektant.services.FilesService;
+import projektant.services.UndoService;
 import projektant.types.ComponentBorder;
 import projektant.types.ComponentFunction;
 import projektant.windows.SqlFieldDescriptionWindow;
@@ -45,6 +48,55 @@ import projektant.windows.SqlSelectResultWindow;
 public class PropertiesPanel {
 	private static JButton btnBorderUp, btnBorderDown, btnBorderLeft, btnBorderRight;
 	private static ComponentBorder borderUp, borderDown, borderLeft, borderRight;
+	private static TextEdit activeEdit;
+
+	/** A text field edit bound to the selection/band that was active when the field was created. */
+	private static class TextEdit {
+		final JTextPane field;
+		final List<ComponentsInterface> selection;
+		final Band band;
+		final String unit;
+		Runnable focusLostCommit;
+		String committedText;
+		boolean disposed;
+
+		TextEdit(JTextPane field) {
+			this.field = field;
+			this.selection = new ArrayList<ComponentsInterface>(Globals.selectionList);
+			this.band = Globals.activeBand;
+			this.unit = AppProperties.properties.getProperty("UNIT");
+			this.committedText = field.getText();
+		}
+
+		void commit(Runnable action) {
+			if (disposed || activeEdit != this || action == null) {
+				return;
+			}
+			String current = field.getText();
+			if (current.equals(committedText)) {
+				return;
+			}
+			action.run();
+			committedText = field.getText();
+		}
+	}
+
+	private static void activateEdit(TextEdit edit) {
+		if (activeEdit != null && activeEdit != edit) {
+			commitPendingEdit();
+		}
+		activeEdit = edit;
+	}
+
+	/** Commits the pending text field edit before the properties panel is rebound to another selection. */
+	public static void commitPendingEdit() {
+		TextEdit edit = activeEdit;
+		if (edit != null) {
+			edit.commit(edit.focusLostCommit);
+			edit.disposed = true;
+			activeEdit = null;
+		}
+	}
 
 	static void addControlPanelBorderSelector(ComponentBorder u, ComponentBorder d, ComponentBorder l,
 			ComponentBorder r) {
@@ -77,17 +129,19 @@ public class PropertiesPanel {
 		btnBorderUp.addActionListener(new ActionListener() {
 			@Override
 			public void actionPerformed(ActionEvent e) {
-				ComponentBorder cb = new ComponentBorder();
-				cb.acive = !borderUp.acive;
-				cb.color = btnc.getBackground();
-				cb.width = Integer.parseInt(fieldWidth.getText());
-				Globals.lastBorderSet = Directions.UP;
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setUpBorder(cb);
-				}
-				borderUp = cb;
-				Globals.content.repaint();
-				btnBorderUp.repaint();
+				UndoService.execute(() -> {
+					ComponentBorder cb = new ComponentBorder();
+					cb.acive = !borderUp.acive;
+					cb.color = btnc.getBackground();
+					cb.width = Integer.parseInt(fieldWidth.getText());
+					Globals.lastBorderSet = Directions.UP;
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setUpBorder(cb);
+					}
+					borderUp = cb;
+					Globals.content.repaint();
+					btnBorderUp.repaint();
+				});
 			}
 		});
 		btnBorderLeft = new JButton() {
@@ -108,17 +162,19 @@ public class PropertiesPanel {
 		btnBorderLeft.addActionListener(new ActionListener() {
 			@Override
 			public void actionPerformed(ActionEvent e) {
-				ComponentBorder cb = new ComponentBorder();
-				cb.acive = !borderLeft.acive;
-				cb.color = btnc.getBackground();
-				cb.width = Integer.parseInt(fieldWidth.getText());
-				Globals.lastBorderSet = Directions.LEFT;
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setLeftBorder(cb);
-				}
-				borderLeft = cb;
-				Globals.content.repaint();
-				btnBorderLeft.repaint();
+				UndoService.execute(() -> {
+					ComponentBorder cb = new ComponentBorder();
+					cb.acive = !borderLeft.acive;
+					cb.color = btnc.getBackground();
+					cb.width = Integer.parseInt(fieldWidth.getText());
+					Globals.lastBorderSet = Directions.LEFT;
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setLeftBorder(cb);
+					}
+					borderLeft = cb;
+					Globals.content.repaint();
+					btnBorderLeft.repaint();
+				});
 			}
 		});
 		JLayeredPane midFields = new JLayeredPane();
@@ -203,18 +259,20 @@ public class PropertiesPanel {
 		btnBorderRight.addActionListener(new ActionListener() {
 			@Override
 			public void actionPerformed(ActionEvent e) {
-				ComponentBorder cb = new ComponentBorder();
-				cb.acive = !borderRight.acive;
-				cb.color = btnc.getBackground();
-				cb.width = Integer.parseInt(fieldWidth.getText());
-				Globals.lastBorderSet = Directions.RIGHT;
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setRightBorder(cb);
-					((Component) l).repaint();
-				}
-				borderRight = cb;
-				btnBorderRight.repaint();
-				Globals.content.repaint();
+				UndoService.execute(() -> {
+					ComponentBorder cb = new ComponentBorder();
+					cb.acive = !borderRight.acive;
+					cb.color = btnc.getBackground();
+					cb.width = Integer.parseInt(fieldWidth.getText());
+					Globals.lastBorderSet = Directions.RIGHT;
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setRightBorder(cb);
+						((Component) l).repaint();
+					}
+					borderRight = cb;
+					btnBorderRight.repaint();
+					Globals.content.repaint();
+				});
 			}
 		});
 		btnBorderDown = new JButton() {
@@ -235,18 +293,20 @@ public class PropertiesPanel {
 		btnBorderDown.addActionListener(new ActionListener() {
 			@Override
 			public void actionPerformed(ActionEvent e) {
-				ComponentBorder cb = new ComponentBorder();
-				cb.acive = !borderDown.acive;
-				cb.color = btnc.getBackground();
-				cb.width = Integer.parseInt(fieldWidth.getText());
-				Globals.lastBorderSet = Directions.DOWN;
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setDownBorder(cb);
-					((Component) l).repaint();
-				}
-				borderDown = cb;
-				btnBorderDown.repaint();
-				Globals.content.repaint();
+				UndoService.execute(() -> {
+					ComponentBorder cb = new ComponentBorder();
+					cb.acive = !borderDown.acive;
+					cb.color = btnc.getBackground();
+					cb.width = Integer.parseInt(fieldWidth.getText());
+					Globals.lastBorderSet = Directions.DOWN;
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setDownBorder(cb);
+						((Component) l).repaint();
+					}
+					borderDown = cb;
+					btnBorderDown.repaint();
+					Globals.content.repaint();
+				});
 			}
 		});
 
@@ -268,25 +328,27 @@ public class PropertiesPanel {
 		field.addActionListener(new ActionListener() {
 			@Override
 			public void actionPerformed(ActionEvent e) {
-				Boolean val;
-				val = field.isSelected();
-				if (isBand) {
-					try {
-						fieldMethod.invoke(Globals.activeBand, val);
-					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-						e1.printStackTrace();
-					}
-				} else {
-					for (ComponentsInterface l : Globals.selectionList) {
+				UndoService.execute(() -> {
+					Boolean val;
+					val = field.isSelected();
+					if (isBand) {
 						try {
-							fieldMethod.invoke(l, val);
+							fieldMethod.invoke(Globals.activeBand, val);
 						} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
 							e1.printStackTrace();
 						}
+					} else {
+						for (ComponentsInterface l : Globals.selectionList) {
+							try {
+								fieldMethod.invoke(l, val);
+							} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+								e1.printStackTrace();
+							}
+						}
 					}
-				}
-				field.setSelected(val);
-				Globals.content.repaint();
+					field.setSelected(val);
+					Globals.content.repaint();
+				});
 			}
 		});
 	}
@@ -307,21 +369,23 @@ public class PropertiesPanel {
 			public void actionPerformed(ActionEvent e) {
 				Color newColor = JColorChooser.showDialog(PMainWindow.propertiesPanel, text, fieldValue);
 				if (newColor != null) {
-					for (ComponentsInterface l : Globals.selectionList) {
-						try {
-							fieldMethod.invoke(l, newColor);
-							Globals.content.repaint(1000);
-						} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-							e1.printStackTrace();
+					UndoService.execute(() -> {
+						for (ComponentsInterface l : Globals.selectionList) {
+							try {
+								fieldMethod.invoke(l, newColor);
+								Globals.content.repaint(1000);
+							} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+								e1.printStackTrace();
+							}
 						}
-					}
-					button.setBackground(newColor);
-					if ((newColor.getBlue() + newColor.getGreen() + newColor.getRed()) < 390
-							&& newColor.getAlpha() > 80) {
-						button.setForeground(Color.WHITE);
-					} else {
-						button.setForeground(Color.BLACK);
-					}
+						button.setBackground(newColor);
+						if ((newColor.getBlue() + newColor.getGreen() + newColor.getRed()) < 390
+								&& newColor.getAlpha() > 80) {
+							button.setForeground(Color.WHITE);
+						} else {
+							button.setForeground(Color.BLACK);
+						}
+					});
 				}
 			}
 		});
@@ -356,31 +420,35 @@ public class PropertiesPanel {
 			field.addActionListener(new ActionListener() {
 				@Override
 				public void actionPerformed(ActionEvent e) {
-					String val;
-					val = field.getSelectedItem().toString();
-					for (ComponentsInterface l : Globals.selectionList) {
-						try {
-							fieldMethod.invoke(l, val);
-						} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-							e1.printStackTrace();
+					UndoService.execute(() -> {
+						String val;
+						val = field.getSelectedItem().toString();
+						for (ComponentsInterface l : Globals.selectionList) {
+							try {
+								fieldMethod.invoke(l, val);
+							} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+								e1.printStackTrace();
+							}
 						}
-					}
-					field.setSelectedItem(val);
-					Globals.content.repaint();
+						field.setSelectedItem(val);
+						Globals.content.repaint();
+					});
 				}
 			});
 		} else {
 			field.addActionListener(new ActionListener() {
 				@Override
 				public void actionPerformed(ActionEvent e) {
-					String val;
-					val = field.getSelectedItem().toString();
-					try {
-						fieldMethod.invoke(Globals.activeBand, val);
-					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-						e1.printStackTrace();
-					}
-					field.setSelectedItem(val);
+					UndoService.execute(() -> {
+						String val;
+						val = field.getSelectedItem().toString();
+						try {
+							fieldMethod.invoke(Globals.activeBand, val);
+						} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+							e1.printStackTrace();
+						}
+						field.setSelectedItem(val);
+					});
 				}
 			});
 		}
@@ -397,14 +465,16 @@ public class PropertiesPanel {
 			public void actionPerformed(ActionEvent e) {
 				File file = FilesService.OpenGraphicFile();
 				if (file != null) {
-					for (ComponentsInterface l : Globals.selectionList) {
-						try {
-							fieldMethod.invoke(l, file.toPath());
-							Globals.content.repaint(1000);
-						} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-							e1.printStackTrace();
+					UndoService.execute(() -> {
+						for (ComponentsInterface l : Globals.selectionList) {
+							try {
+								fieldMethod.invoke(l, file.toPath());
+								Globals.content.repaint(1000);
+							} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+								e1.printStackTrace();
+							}
 						}
-					}
+					});
 				}
 			}
 		});
@@ -435,50 +505,51 @@ public class PropertiesPanel {
 		}else{
 			PMainWindow.propertiesPanel.add(field);
 		}
+		final TextEdit edit = new TextEdit(field);
 		if(is_band) {
-			field.addFocusListener(new FocusListener() {
-				@Override
-				public void focusGained(FocusEvent e) {}
-				@Override
-				public void focusLost(FocusEvent e) {
-					if(Globals.activeBand != null)
-					{
-						String val;
-						val = field.getText();
-						@SuppressWarnings("rawtypes")
-						Class[] parameterTypes = fieldMethod.getParameterTypes();
-						try {
-							if (parameterTypes[0] == int.class) {
-								try {
-									double px = Double.parseDouble(val);
-									if(calcUnit) {
-										px = calcUnitToPx(px);
-									}
-									fieldMethod.invoke(Globals.activeBand, (int)px);
-									Method get = Band.class.getMethod(fieldMethod.getName().replace("set", "get"));
-									px = calcPxToUnit((int) get.invoke(Globals.activeBand));
-									if("px".equals(AppProperties.properties.getProperty("UNIT"))) {
-										val = Integer.toString((int)px);
-									} else {
-										val = Double.toString(px);
-									}
-									field.setText(val);
-								} catch (NoSuchMethodException | SecurityException e1) {
-									e1.printStackTrace();
+			final Band targetBand = edit.band;
+			edit.focusLostCommit = () -> UndoService.execute(() -> {
+				if(targetBand != null)
+				{
+					String val;
+					val = field.getText();
+					try {
+						if (parameterTypes[0] == int.class) {
+							try {
+								double px = Double.parseDouble(val);
+								if(calcUnit) {
+									px = calcUnitToPx(px, edit.unit);
 								}
-							} else if(parameterTypes[0] == float.class) {
-								fieldMethod.invoke(Globals.activeBand, Float.parseFloat(val));
-							} else {
-								fieldMethod.invoke(Globals.activeBand, val);
+								fieldMethod.invoke(targetBand, (int)px);
+								Method get = Band.class.getMethod(fieldMethod.getName().replace("set", "get"));
+								px = calcPxToUnit((int) get.invoke(targetBand), edit.unit);
+								if("px".equals(edit.unit)) {
+									val = Integer.toString((int)px);
+								} else {
+									val = Double.toString(px);
+								}
+								field.setText(val);
+							} catch (NoSuchMethodException | SecurityException e1) {
+								e1.printStackTrace();
 							}
-							if("setHeight".equals(fieldMethod.getName()) || "setY".equals(fieldMethod.getName())) {
-								Globals.setPages(true);
-							}
-						} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-							e1.printStackTrace();
+						} else if(parameterTypes[0] == float.class) {
+							fieldMethod.invoke(targetBand, Float.parseFloat(val));
+						} else {
+							fieldMethod.invoke(targetBand, val);
 						}
+						if("setHeight".equals(fieldMethod.getName()) || "setY".equals(fieldMethod.getName())) {
+							Globals.setPages(true);
+						}
+					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+						e1.printStackTrace();
 					}
 				}
+			});
+			field.addFocusListener(new FocusListener() {
+				@Override
+				public void focusGained(FocusEvent e) { activateEdit(edit); }
+				@Override
+				public void focusLost(FocusEvent e) { edit.commit(edit.focusLostCommit); }
 			});
 			field.addKeyListener(new KeyListener() {
 				@Override
@@ -486,104 +557,112 @@ public class PropertiesPanel {
 				@Override
 				public void keyReleased(KeyEvent e) {
 					if (e.getKeyCode() == 10) {
-						String val;
-						val = field.getText();
-						@SuppressWarnings("rawtypes")
-						Class[] parameterTypes = fieldMethod.getParameterTypes();
-						try {
-							if (parameterTypes[0] == int.class) {
-								val = val.replace(""+(char)10, "");
-								try {
-									double px = Double.parseDouble(val);
-									if(calcUnit) {
-										px = calcUnitToPx(px);
+						edit.commit(() -> UndoService.execute(() -> {
+							String val;
+							val = field.getText();
+							try {
+								if (parameterTypes[0] == int.class) {
+									val = val.replace(""+(char)10, "");
+									try {
+										double px = Double.parseDouble(val);
+										if(calcUnit) {
+											px = calcUnitToPx(px, edit.unit);
+										}
+										fieldMethod.invoke(targetBand, (int)px);
+										Method get = Band.class.getMethod(fieldMethod.getName().replace("set", "get"));
+										px = calcPxToUnit((int) get.invoke(targetBand), edit.unit);
+										if("px".equals(edit.unit)) {
+											val = Integer.toString((int)px);
+										}else {
+											val = Double.toString(px);
+										}
+										field.setText(val);
+									} catch (NoSuchMethodException | SecurityException e1) {
+										e1.printStackTrace();
 									}
-									fieldMethod.invoke(Globals.activeBand, (int)px);
-									Method get = Band.class.getMethod(fieldMethod.getName().replace("set", "get"));
-									px = calcPxToUnit((int) get.invoke(Globals.activeBand));
-									if("px".equals(AppProperties.properties.getProperty("UNIT"))) {
-										val = Integer.toString((int)px);
-									}else {
-										val = Double.toString(px);
-									}
-									field.setText(val);
-								} catch (NoSuchMethodException | SecurityException e1) {
-									e1.printStackTrace();
+								} else if(parameterTypes[0] == float.class) {
+									fieldMethod.invoke(targetBand, Float.parseFloat(val));
 								}
-							} else if(parameterTypes[0] == float.class) {
-								fieldMethod.invoke(Globals.activeBand, Float.parseFloat(val));
+								if("setHeight".equals(fieldMethod.getName()) || "setY".equals(fieldMethod.getName())) {
+									Globals.setPages(true);
+								}
+							} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+								e1.printStackTrace();
 							}
-							if("setHeight".equals(fieldMethod.getName()) || "setY".equals(fieldMethod.getName())) {
-								Globals.setPages(true);
-							}
-						} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-							e1.printStackTrace();
-						}
-						field.setText(val);
+							field.setText(val);
+						}));
 					}
 				}
 				@Override
 				public void keyTyped(KeyEvent e) {}
 			});
 		} else {
-			field.addFocusListener(new FocusListener() {
-				@Override
-				public void focusGained(FocusEvent e) {}
-				@Override
-				public void focusLost(FocusEvent e) {
-					String val;
-					val = field.getText();
-					@SuppressWarnings("rawtypes")
-					Class[] parameterTypes = fieldMethod.getParameterTypes();
-					for (ComponentsInterface l : Globals.selectionList) {
-						try {
-							if (parameterTypes[0] == int.class) {
-								val = val.replace(""+(char)10, "");
-								Band band = null;
-								int correction = 0;
-								if (bandCorrection) {
+			final List<ComponentsInterface> selection = edit.selection;
+			final String[] lastValidValue = { fieldValue == null ? "" : fieldValue };
+			edit.focusLostCommit = () -> UndoService.execute(() -> {
+				String val;
+				val = field.getText();
+				if (!validateFormatValue(fieldMethod, val)) {
+					field.setText(lastValidValue[0]);
+					return;
+				}
+				if (isFormatMethod(fieldMethod)) {
+					lastValidValue[0] = val;
+				}
+				for (ComponentsInterface l : selection) {
+					try {
+						if (parameterTypes[0] == int.class) {
+							val = val.replace(""+(char)10, "");
+							Band band = null;
+							int correction = 0;
+							if (bandCorrection) {
+								band = l.getBand();
+								if(band != null) {
+									correction = band.getY();
+								}
+							}
+							double px = Double.parseDouble(val)+correction;
+							if(calcUnit) {
+								px = calcUnitToPx(px, edit.unit);
+							}
+							fieldMethod.invoke(l, (int)px);
+							if(band != null) {
+								try {
+									Method get = ComponentsInterface.class.getMethod(fieldMethod.getName().replace("set", "get"));
 									band = l.getBand();
 									if(band != null) {
 										correction = band.getY();
+									} else {
+										correction = 0;
 									}
-								}
-								double px = Double.parseDouble(val)+correction;
-								if(calcUnit) {
-									px = calcUnitToPx(px);
-								}
-								fieldMethod.invoke(l, (int)px);
-								if(band != null) {
-									try {
-										Method get = ComponentsInterface.class.getMethod(fieldMethod.getName().replace("set", "get"));
-										band = l.getBand();
-										if(band != null) {
-											correction = band.getY();
-										} else {
-											correction = 0;
-										}
-										px = calcPxToUnit((int) get.invoke(l)-correction);
-										if("px".equals(AppProperties.properties.getProperty("UNIT"))) {
-											val = Integer.toString((int)px);
-										} else {
-											val = Double.toString(px);
-										}
-										field.setText(val);
-									} catch (NoSuchMethodException e1) {
-										e1.printStackTrace();
+									px = calcPxToUnit((int) get.invoke(l)-correction, edit.unit);
+									if("px".equals(edit.unit)) {
+										val = Integer.toString((int)px);
+									} else {
+										val = Double.toString(px);
 									}
+									field.setText(val);
+								} catch (NoSuchMethodException e1) {
+									e1.printStackTrace();
 								}
-							} else if(parameterTypes[0] == float.class) {
-								fieldMethod.invoke(l, Float.parseFloat(val));
 							}
-							else {
-								fieldMethod.invoke(l, val);
-							}
-						} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-							e1.printStackTrace();
+						} else if(parameterTypes[0] == float.class) {
+							fieldMethod.invoke(l, Float.parseFloat(val));
 						}
+						else {
+							fieldMethod.invoke(l, val);
+						}
+					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+						e1.printStackTrace();
 					}
-					Globals.content.repaint();
 				}
+				Globals.content.repaint();
+			});
+			field.addFocusListener(new FocusListener() {
+				@Override
+				public void focusGained(FocusEvent e) { activateEdit(edit); }
+				@Override
+				public void focusLost(FocusEvent e) { edit.commit(edit.focusLostCommit); }
 			});
 			field.addKeyListener(new KeyListener() {
 				@Override
@@ -591,66 +670,94 @@ public class PropertiesPanel {
 				@Override
 				public void keyReleased(KeyEvent e) {
 					if (e.getKeyCode() == 10) {
-						String val;
-						val = field.getText();
-						@SuppressWarnings("rawtypes")
-						Class[] parameterTypes = fieldMethod.getParameterTypes();
-						val = val.replace(""+(char)10, "");
-						for (ComponentsInterface l : Globals.selectionList) {
-							try {
-								if (parameterTypes[0] == int.class) {
-									int correction = 0;
-									Band band = null;
-									if (bandCorrection) {
-										band = l.getBand();
-										if(band != null) {
-											correction = band.getY();
-										}
-										double px = Double.parseDouble(val)+correction;
-										if(calcUnit) {
-											px = calcUnitToPx(px);
-										}
-										fieldMethod.invoke(l, (int)px);
-										try {
-											Method get = ComponentsInterface.class.getMethod(fieldMethod.getName().replace("set", "get"));
-											band = l.getBand();
-											if(band != null && bandCorrection) {
-												correction = band.getY();
-											} else {
-												correction = 0;
-											}
-											px = calcPxToUnit((int) get.invoke(l)-correction);
-											if("px".equals(AppProperties.properties.getProperty("UNIT"))) {
-												val = Integer.toString((int)px);
-											} else {
-												val = Double.toString(px);
-											}
-											field.setText(val);
-										} catch (NoSuchMethodException e1) {
-											e1.printStackTrace();
-										}
-									} else {
-										double px = Double.parseDouble(val);
-										if(calcUnit) {
-											px = calcUnitToPx(px);
-										}
-										fieldMethod.invoke(l, (int)px);
-										field.setText(val);
-									}
-								} else if(parameterTypes[0] == float.class) {
-									fieldMethod.invoke(l, Float.parseFloat(val));
-								}
-							} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e1) {
-								e1.printStackTrace();
+						edit.commit(() -> UndoService.execute(() -> {
+							String val;
+							val = field.getText();
+							val = val.replace(""+(char)10, "");
+							if (!validateFormatValue(fieldMethod, val)) {
+								field.setText(lastValidValue[0]);
+								return;
 							}
-						}
-						Globals.content.repaint();
+							if (isFormatMethod(fieldMethod)) {
+								lastValidValue[0] = val;
+							}
+							for (ComponentsInterface l : selection) {
+								try {
+									if (parameterTypes[0] == int.class) {
+										int correction = 0;
+										Band band = null;
+										if (bandCorrection) {
+											band = l.getBand();
+											if(band != null) {
+												correction = band.getY();
+											}
+											double px = Double.parseDouble(val)+correction;
+											if(calcUnit) {
+												px = calcUnitToPx(px, edit.unit);
+											}
+											fieldMethod.invoke(l, (int)px);
+											try {
+												Method get = ComponentsInterface.class.getMethod(fieldMethod.getName().replace("set", "get"));
+												band = l.getBand();
+												if(band != null && bandCorrection) {
+													correction = band.getY();
+												} else {
+													correction = 0;
+												}
+												px = calcPxToUnit((int) get.invoke(l)-correction, edit.unit);
+												if("px".equals(edit.unit)) {
+													val = Integer.toString((int)px);
+												} else {
+													val = Double.toString(px);
+												}
+												field.setText(val);
+											} catch (NoSuchMethodException e1) {
+												e1.printStackTrace();
+											}
+										} else {
+											double px = Double.parseDouble(val);
+											if(calcUnit) {
+												px = calcUnitToPx(px, edit.unit);
+											}
+											fieldMethod.invoke(l, (int)px);
+											field.setText(val);
+										}
+									} else if(parameterTypes[0] == float.class) {
+										fieldMethod.invoke(l, Float.parseFloat(val));
+									} else if (parameterTypes[0] == String.class && isFormatMethod(fieldMethod)) {
+										fieldMethod.invoke(l, val);
+									}
+								} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e1) {
+									e1.printStackTrace();
+								}
+							}
+							Globals.content.repaint();
+						}));
 					}
 				}
 				@Override
 				public void keyTyped(KeyEvent e) {}
 			});
 		}
+	}
+	private static boolean isFormatMethod(Method method) {
+		return "setDateFormat".equals(method.getName()) || "setNumberFormat".equals(method.getName());
+	}
+	private static boolean validateFormatValue(Method method, String value) {
+		boolean valid;
+		if ("setDateFormat".equals(method.getName())) {
+			valid = FieldFormatter.isValidDateFormat(value);
+		} else if ("setNumberFormat".equals(method.getName())) {
+			valid = FieldFormatter.isValidNumberFormat(value);
+		} else {
+			return true;
+		}
+		if (!valid) {
+			JOptionPane.showMessageDialog(PMainWindow.propertiesPanel,
+					Globals.trans.getString("INVALID_FORMAT"),
+					Globals.trans.getString("COMPONENT_PROPERTIES"), JOptionPane.WARNING_MESSAGE);
+		}
+		return valid;
 	}
 	static void addControlPanelZField(JTextPane field) {
 		JLabel lab = new JLabel(Globals.trans.getString("Z_ORDER"));
@@ -669,24 +776,26 @@ public class PropertiesPanel {
 			@Override
 			public void keyReleased(KeyEvent e) {
 				if (e.getKeyCode() == 10) {
-					String val = field.getText();
-					val = val.substring(0, val.length() - 1);
-					int zOrder = Integer.parseInt(val);
-					int cCount = Globals.content.getComponentCount() - 3;
-					if (zOrder > cCount) {
-						zOrder = cCount;
-						val = Integer.toString(zOrder);
-					} else {
-						if (zOrder < 0) {
-							zOrder = 0;
-							val = "0";
+					UndoService.execute(() -> {
+						String val = field.getText();
+						val = val.substring(0, val.length() - 1);
+						int zOrder = Integer.parseInt(val);
+						int cCount = Globals.content.getComponentCount() - 3;
+						if (zOrder > cCount) {
+							zOrder = cCount;
+							val = Integer.toString(zOrder);
+						} else {
+							if (zOrder < 0) {
+								zOrder = 0;
+								val = "0";
+							}
 						}
-					}
-					Globals.content.setComponentZOrder((Component) Globals.activeComponent, zOrder);
-					Band b = Globals.activeComponent.getBand();
-					b.componentsList.sort(new ZIndexComparator());
-					field.setText(val);
-					Globals.content.repaint();
+						Globals.content.setComponentZOrder((Component) Globals.activeComponent, zOrder);
+						Band b = Globals.activeComponent.getBand();
+						b.componentsList.sort(new ZIndexComparator());
+						field.setText(val);
+						Globals.content.repaint();
+					});
 				}
 			}
 			@Override
@@ -694,8 +803,10 @@ public class PropertiesPanel {
 		});
 	}
 	private static double calcPxToUnit(int px) {
+		return calcPxToUnit(px, AppProperties.properties.getProperty("UNIT"));
+	}
+	private static double calcPxToUnit(int px, String type) {
 		double unit;
-		String type = AppProperties.properties.getProperty("UNIT");
 		switch(type) {
 		case "mm":
 			unit =  Math.round(px)/ 5.0;
@@ -710,9 +821,8 @@ public class PropertiesPanel {
 		}
 		return unit;
 	}
-	private static int calcUnitToPx(double unit) {
+	private static int calcUnitToPx(double unit, String type) {
 		int px;
-		String type = AppProperties.properties.getProperty("UNIT");
 		switch(type) {
 		case "mm":
 			px = (int)(unit*5);
@@ -729,8 +839,9 @@ public class PropertiesPanel {
 	}
 	public static void setPropertiesPanel()
 			throws IllegalAccessException, IllegalArgumentException, InvocationTargetException {
+		commitPendingEdit();
 		boolean text = true, rotation = true, verticalAlignment = true, horizontalAlignment = true, font = true,
-				border = true, background = true, foreground = true;
+				border = true, background = true, foreground = true, valueFormat = true;
 		PMainWindow.propertiesPanel.removeAll();
 		List<ComponentFunction> componentFunctions = new ArrayList<ComponentFunction>();
 		ComponentFunction[] funcList;
@@ -741,6 +852,8 @@ public class PropertiesPanel {
 			funcList = l.GetComponentFunctions();
 			if (text)
 				text = l.gotText();
+			if (valueFormat)
+				valueFormat = l.gotValueFormat();
 			if (rotation)
 				rotation = l.gotRotation();
 			if (verticalAlignment)
@@ -799,6 +912,25 @@ public class PropertiesPanel {
 				}
 				addControlPanelTextField(Globals.trans.getString("TEXT"), 290, Globals.TEXT_FIELD_HEIGHT, new JTextPane(), 290,
 						Globals.TEXT_FIELD_HEIGHT * 4, Globals.activeComponent.getText(), method, SwingConstants.CENTER, false, false, false);
+			}
+			if (valueFormat) {
+				parameterTypes[0] = String.class;
+				try {
+					method = ComponentsInterface.class.getMethod("setDateFormat", parameterTypes);
+				} catch (NoSuchMethodException | SecurityException e) {
+					e.printStackTrace();
+				}
+				addControlPanelTextField(Globals.trans.getString("DATE_FORMAT"), 110, Globals.TEXT_FIELD_HEIGHT,
+						new JTextPane(), 160, Globals.TEXT_FIELD_HEIGHT, Globals.activeComponent.getDateFormat(), method,
+						false, false, false);
+				try {
+					method = ComponentsInterface.class.getMethod("setNumberFormat", parameterTypes);
+				} catch (NoSuchMethodException | SecurityException e) {
+					e.printStackTrace();
+				}
+				addControlPanelTextField(Globals.trans.getString("NUMBER_FORMAT"), 110, Globals.TEXT_FIELD_HEIGHT,
+						new JTextPane(), 160, Globals.TEXT_FIELD_HEIGHT, Globals.activeComponent.getNumberFormat(), method,
+						false, false, false);
 			}
 			parameterTypes[0] = int.class;
 			try {
@@ -1042,6 +1174,7 @@ public class PropertiesPanel {
 	}
 	@SuppressWarnings("unused")
 	protected static void setPropertiesPanelBand() {
+		commitPendingEdit();
 		PMainWindow.propertiesPanel.removeAll();
 		@SuppressWarnings("rawtypes")
 		Class[] parameterTypes = new Class[1];
@@ -1196,37 +1329,39 @@ public class PropertiesPanel {
 							JComboBox<String> cb = new JComboBox<String>(colNames.toArray(new String[colNames.size()]));
 							cb.setSelectedItem(current);
 							cb.addActionListener(ev -> {
-								String sel = (String) cb.getSelectedItem();
-								if (sel == null || sel.equals(current)) {
-									return;
-								}
-								if (sel.equals(none)) {
-									if (idx < selectedCols.size()) {
-										selectedCols.remove(idx);
+								UndoService.execute(() -> {
+									String sel = (String) cb.getSelectedItem();
+									if (sel == null || sel.equals(current)) {
+										return;
 									}
-								} else {
-									for (int j = 0; j < selectedCols.size(); j++) {
-										if (j != idx && sel.equalsIgnoreCase(selectedCols.get(j).Name)) {
-											cb.setSelectedItem(current);
-											return;
+									if (sel.equals(none)) {
+										if (idx < selectedCols.size()) {
+											selectedCols.remove(idx);
 										}
-									}
-									projektant.types.DBField f = new projektant.types.DBField();
-									f.Name = sel;
-									for (projektant.types.DBField a : available) {
-										if (a.Name != null && a.Name.equals(sel)) {
-											f.Type = a.Type;
-											break;
-										}
-									}
-									if (idx < selectedCols.size()) {
-										selectedCols.set(idx, f);
 									} else {
-										selectedCols.add(f);
+										for (int j = 0; j < selectedCols.size(); j++) {
+											if (j != idx && sel.equalsIgnoreCase(selectedCols.get(j).Name)) {
+												cb.setSelectedItem(current);
+												return;
+											}
+										}
+										projektant.types.DBField f = new projektant.types.DBField();
+										f.Name = sel;
+										for (projektant.types.DBField a : available) {
+											if (a.Name != null && a.Name.equals(sel)) {
+												f.Type = a.Type;
+												break;
+											}
+										}
+										if (idx < selectedCols.size()) {
+											selectedCols.set(idx, f);
+										} else {
+											selectedCols.add(f);
+										}
 									}
-								}
-								Globals.activeBand.setColumns(selectedCols);
-								SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
+									Globals.activeBand.setColumns(selectedCols);
+									SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
+								});
 							});
 							cb.setSize(280, Globals.TEXT_FIELD_HEIGHT);
 							cb.setPreferredSize(cb.getSize());
@@ -1246,4 +1381,3 @@ public class PropertiesPanel {
 		}
 	}
 }
-

@@ -47,7 +47,7 @@ public class Band extends ExtPanel {
 	}
 	@Override
 	public boolean contains(int x, int y) {
-		return (x <= getWidth() && y >= getY() && y <= getY()+getHeight());
+		return (x >= getX() && x <= getX()+getWidth() && y >= getY() && y <= getY()+getHeight());
 	}
 	public void disposeComponent() {
 		if (this.name.startsWith("band")) {
@@ -84,6 +84,11 @@ public class Band extends ExtPanel {
 					columnsElement.appendChild(columnElement);
 				}
 				root.appendChild(columnsElement);
+			}
+			if (code != null && !code.isEmpty()) {
+				Element codeElement = document.createElement("CODE");
+				codeElement.setTextContent(code);
+				root.appendChild(codeElement);
 			}
 			return root;
 		} catch (Exception e) {
@@ -427,7 +432,12 @@ public class Band extends ExtPanel {
 		}
 		this.sql = sqlText.toString();
 		columns.clear();
+		code = null;
 		if (node instanceof Element) {
+			NodeList codeNodes = ((Element) node).getElementsByTagName("CODE");
+			if (codeNodes.getLength() > 0) {
+				code = codeNodes.item(0).getTextContent();
+			}
 			NodeList columnNodes = ((Element) node).getElementsByTagName("COLUMN");
 			for (int i = 0; i < columnNodes.getLength(); i++) {
 				Node columnNode = columnNodes.item(i);
@@ -456,13 +466,8 @@ public class Band extends ExtPanel {
 		int bH = getHeight();
 		setSize(getWidth(), newH);
 		int bHchange = newH - bH;
-		int pos = 0;
+		int pos = Globals.getContentTopPx();
 		for (Band b1 : Globals.bandList) {
-			int b1Y = b1.getY();
-			if (b1Y == 0) {
-				pos = b1.getHeight();
-				continue;
-			}
 			b1.setY(pos);
 			pos = pos + b1.getHeight();
 		}

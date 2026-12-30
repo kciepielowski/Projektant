@@ -11,6 +11,7 @@ import projektant.PMainWindow;
 import projektant.PropertiesPanel;
 import projektant.component.helpers.ComponentsInterface;
 import projektant.enums.Directions;
+import projektant.services.UndoService;
 
 public class KeyCheck implements KeyListener {
 	public KeyCheck() {}
@@ -23,21 +24,23 @@ public class KeyCheck implements KeyListener {
 			Globals.mainWindow.toggleFullscreen();
 			break;
 		case KeyEvent.VK_DELETE:
-			Globals.activeComponent = null;
-			Globals.lastBorderSet = Directions.NONE;
-			for (ComponentsInterface l : Globals.selectionList) {
-				Globals.content.remove((Component) l);
-				Globals.componentList.remove((ComponentsInterface) l);
-				l.getBand().componentsList.remove((ComponentsInterface) l);
-				l.disposeComponent();
-			}
-			Globals.selectionList.clear();
-			try {
-				PropertiesPanel.setPropertiesPanel();
-			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-				e1.printStackTrace();
-			}
-			Globals.mainWindow.repaint(200);
+			UndoService.execute(() -> {
+				Globals.activeComponent = null;
+				Globals.lastBorderSet = Directions.NONE;
+				for (ComponentsInterface l : Globals.selectionList) {
+					Globals.content.remove((Component) l);
+					Globals.componentList.remove((ComponentsInterface) l);
+					l.getBand().componentsList.remove((ComponentsInterface) l);
+					l.disposeComponent();
+				}
+				Globals.selectionList.clear();
+				try {
+					PropertiesPanel.setPropertiesPanel();
+				} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+					e1.printStackTrace();
+				}
+				Globals.mainWindow.repaint(200);
+			});
 			break;
 		case KeyEvent.VK_PAGE_UP:
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
@@ -65,55 +68,70 @@ public class KeyCheck implements KeyListener {
 			break;
 		case KeyEvent.VK_UP:
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setY(l.getY() - Globals.resizeMoveStep);
-				}
-				PMainWindow.scrollPanel.repaint();
+				UndoService.execute(() -> {
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setY(l.getY() - Globals.resizeMoveStep);
+					}
+					PMainWindow.scrollPanel.repaint();
+				});
 			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setHeight(l.getHeight() - Globals.resizeMoveStep);
-				}
-				PMainWindow.scrollPanel.repaint();
+				UndoService.execute(() -> {
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setHeight(l.getHeight() - Globals.resizeMoveStep);
+					}
+					PMainWindow.scrollPanel.repaint();
+				});
 			}
 			break;
 		case KeyEvent.VK_DOWN:
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setY(l.getY() + Globals.resizeMoveStep);
-				}
-				PMainWindow.scrollPanel.repaint();
+				UndoService.execute(() -> {
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setY(l.getY() + Globals.resizeMoveStep);
+					}
+					PMainWindow.scrollPanel.repaint();
+				});
 			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setHeight(l.getHeight() + Globals.resizeMoveStep);
-				}
-				PMainWindow.scrollPanel.repaint();
+				UndoService.execute(() -> {
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setHeight(l.getHeight() + Globals.resizeMoveStep);
+					}
+					PMainWindow.scrollPanel.repaint();
+				});
 			}
 			break;
 		case KeyEvent.VK_LEFT:
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setX(l.getX() - Globals.resizeMoveStep);
-				}
-				PMainWindow.scrollPanel.repaint();
+				UndoService.execute(() -> {
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setX(l.getX() - Globals.resizeMoveStep);
+					}
+					PMainWindow.scrollPanel.repaint();
+				});
 			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setWidth(l.getWidth() - Globals.resizeMoveStep);
-				}
-				PMainWindow.scrollPanel.repaint();
+				UndoService.execute(() -> {
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setWidth(l.getWidth() - Globals.resizeMoveStep);
+					}
+					PMainWindow.scrollPanel.repaint();
+				});
 			}
 			break;
 		case KeyEvent.VK_RIGHT:
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setX(l.getX() + Globals.resizeMoveStep);
-				}
-
-				PMainWindow.scrollPanel.repaint();
+				UndoService.execute(() -> {
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setX(l.getX() + Globals.resizeMoveStep);
+					}
+					PMainWindow.scrollPanel.repaint();
+				});
 			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
-				for (ComponentsInterface l : Globals.selectionList) {
-					l.setWidth(l.getWidth() + Globals.resizeMoveStep);
-				}
-				PMainWindow.scrollPanel.repaint();
+				UndoService.execute(() -> {
+					for (ComponentsInterface l : Globals.selectionList) {
+						l.setWidth(l.getWidth() + Globals.resizeMoveStep);
+					}
+					PMainWindow.scrollPanel.repaint();
+				});
 			}
 			break;
 		case KeyEvent.VK_C:

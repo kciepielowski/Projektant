@@ -3,15 +3,20 @@ package projektant.windows;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Point;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextPane;
+import javax.swing.KeyStroke;
 import javax.swing.Popup;
 import javax.swing.PopupFactory;
 import javax.swing.ScrollPaneConstants;
@@ -20,6 +25,8 @@ import javax.swing.Timer;
 import projektant.Globals;
 import projektant.listeners.CodeEditorKeyCheck;
 import projektant.services.CodeInterpreterService;
+import projektant.services.ColumnSuggestionService;
+import projektant.services.UndoService;
 
 public class TextEditorWindow extends JDialog {
 	private static final long serialVersionUID = 1L;
@@ -46,7 +53,7 @@ public class TextEditorWindow extends JDialog {
 			this.setTitle(Globals.trans.getString("CODE_EDITOR"));
 			field.setText(Globals.activeBand.getCode());
 			btn.addActionListener(_ -> {
-				Globals.activeBand.setCode(field.getText());
+				UndoService.execute(() -> Globals.activeBand.setCode(field.getText()));
 				this.dispose();
 			});
 			JButton testBtn = new JButton();
@@ -104,12 +111,13 @@ public class TextEditorWindow extends JDialog {
 				}
 			});
 			field.addKeyListener(new CodeEditorKeyCheck());
+			ColumnSuggestionService.install(field, () -> Globals.activeBand);
 			break;
 		case BAND_SQL:
 			this.setTitle(Globals.trans.getString("SQL_EDITOR"));
 			field.setText(Globals.activeBand.getSql());
 			btn.addActionListener(_ -> {
-				Globals.activeBand.setSql(field.getText());
+				UndoService.execute(() -> Globals.activeBand.setSql(field.getText()));
 				this.dispose();
 			});
 			break;
@@ -117,14 +125,35 @@ public class TextEditorWindow extends JDialog {
 			this.setTitle(Globals.trans.getString("TEXT_EDITOR"));
 			field.setText(Globals.activeComponent.getText());
 			btn.addActionListener(_ -> {
-				Globals.activeComponent.setText(field.getText());
+				UndoService.execute(() -> Globals.activeComponent.setText(field.getText()));
 				this.dispose();
 			});
+			ColumnSuggestionService.install(field, () -> Globals.activeComponent != null
+					? Globals.activeComponent.getBand() : Globals.activeBand);
 			break;
 		default:
 			break;
 		}
+		installF1Help(windowType);
 		setVisible(true);
+	}
+
+	private static void installF1Help(EditorWindowType windowType) {
+		final boolean codeHelp = windowType == EditorWindowType.BAND_CODE;
+		field.getInputMap(JComponent.WHEN_FOCUSED)
+				.put(KeyStroke.getKeyStroke(KeyEvent.VK_F1, 0), "editorF1Help");
+		field.getActionMap().put("editorF1Help", new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				if (codeHelp) {
+					new CodeHelpWindow();
+				} else {
+					new FormatHelpWindow();
+				}
+			}
+		});
 	}
 
 	private static String escapeHtml(String text) {

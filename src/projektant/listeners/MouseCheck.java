@@ -20,6 +20,7 @@ import projektant.PropertiesPanel;
 import projektant.component.helpers.ComponentsInterface;
 import projektant.enums.Directions;
 import projektant.enums.MouseMode;
+import projektant.services.UndoService;
 import projektant.windows.TextEditorWindow;
 import projektant.windows.TextEditorWindow.EditorWindowType;
 
@@ -49,7 +50,7 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 		Globals.activeBand = null;
 		Globals.nextBand = null;
 		for (Band b : Globals.bandList) {
-			if (X <= b.getWidth()) { // in band width
+			if (X >= b.getX() && X <= b.getX() + b.getWidth()) { // in band width
 				int bandEnd = b.getY() + b.getHeight();
 				if (Y < bandEnd + 5 && Y > bandEnd - 5) {
 					if(Globals.activeBand != null) {
@@ -81,21 +82,23 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 		JPopupMenu popMenu = new JPopupMenu();
 		if (Globals.activeComponent != null) {
 			popMenu.add(Globals.trans.getString("DELETE")).addActionListener(e -> {
-				Globals.activeComponent = null;
-				Globals.lastBorderSet = Directions.NONE;
-				for (ComponentsInterface l : Globals.selectionList) {
-					Globals.content.remove((Component) l);
-					Globals.componentList.remove((Component) l);
-					l.getBand().componentsList.remove((ComponentsInterface) l);
-					l.disposeComponent();
-				}
-				Globals.selectionList.clear();
-				try {
-					PropertiesPanel.setPropertiesPanel();
-				} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-					e1.printStackTrace();
-				}
-				Globals.mainWindow.repaint(200);
+				UndoService.execute(() -> {
+					Globals.activeComponent = null;
+					Globals.lastBorderSet = Directions.NONE;
+					for (ComponentsInterface l : Globals.selectionList) {
+						Globals.content.remove((Component) l);
+						Globals.componentList.remove((Component) l);
+						l.getBand().componentsList.remove((ComponentsInterface) l);
+						l.disposeComponent();
+					}
+					Globals.selectionList.clear();
+					try {
+						PropertiesPanel.setPropertiesPanel();
+					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+						e1.printStackTrace();
+					}
+					Globals.mainWindow.repaint(200);
+				});
 			});
 			popMenu.add(Globals.trans.getString("COPY")).addActionListener(e -> {
 				Globals.copySelection();
@@ -132,7 +135,7 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 				Globals.pasteSelection();
 			});
 			popMenu.add(Globals.trans.getString("ADD_BAND")).addActionListener(e -> {
-				PMainWindow.addBand(100);
+				UndoService.execute(() -> PMainWindow.addBand(100));
 			});
 			if (Globals.activeBand != null) {
 				popMenu.add(Globals.trans.getString("SQL_EDITOR")).addActionListener(e -> {
@@ -142,54 +145,56 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 					new TextEditorWindow(EditorWindowType.BAND_CODE);
 				});
 				popMenu.add(Globals.trans.getString("DELETE_BAND")).addActionListener(e -> {
-					Globals.activeComponent = null;
-					Globals.lastBorderSet = Directions.NONE;
-					for (ComponentsInterface l : Globals.activeBand.componentsList) {
-						Globals.content.remove((Component) l);
-						Globals.componentList.remove((Component) l);
-						l.disposeComponent();
-					}
-					Globals.selectionList.clear();
-					Band removedBand = Globals.activeBand;
-					int bindex = Globals.bandList.indexOf(removedBand);
-					int bheight = removedBand.getHeight();
-					removedBand.setFatherBand(null);
-					removedBand.setChildBand(null);
-					if (Globals.headerBand == removedBand) Globals.headerBand = null;
-					if (Globals.footerBand == removedBand) Globals.footerBand = null;
-					if (Globals.pageHeaderBand == removedBand) Globals.pageHeaderBand = null;
-					if (Globals.pageFooterBand == removedBand) Globals.pageFooterBand = null;
-					Globals.bandList.remove(removedBand);
-					Globals.content.remove(removedBand);
-					removedBand.disposeComponent();
-					Globals.activeBand = null;
-					for (int i = bindex; i<Globals.bandList.size(); i++ ) {
-						Band band = Globals.bandList.get(i);
-						int by = band.getY();
-						band.setY(by-bheight);
-						for (ComponentsInterface l : band.componentsList) {
-							l.setY(l.getY()-bheight);
+					UndoService.execute(() -> {
+						Globals.activeComponent = null;
+						Globals.lastBorderSet = Directions.NONE;
+						for (ComponentsInterface l : Globals.activeBand.componentsList) {
+							Globals.content.remove((Component) l);
+							Globals.componentList.remove((Component) l);
+							l.disposeComponent();
 						}
-						for (ComponentsInterface l : Globals.componentList) {
-							if (l.getBand() == null) {
+						Globals.selectionList.clear();
+						Band removedBand = Globals.activeBand;
+						int bindex = Globals.bandList.indexOf(removedBand);
+						int bheight = removedBand.getHeight();
+						removedBand.setFatherBand(null);
+						removedBand.setChildBand(null);
+						if (Globals.headerBand == removedBand) Globals.headerBand = null;
+						if (Globals.footerBand == removedBand) Globals.footerBand = null;
+						if (Globals.pageHeaderBand == removedBand) Globals.pageHeaderBand = null;
+						if (Globals.pageFooterBand == removedBand) Globals.pageFooterBand = null;
+						Globals.bandList.remove(removedBand);
+						Globals.content.remove(removedBand);
+						removedBand.disposeComponent();
+						Globals.activeBand = null;
+						for (int i = bindex; i<Globals.bandList.size(); i++ ) {
+							Band band = Globals.bandList.get(i);
+							int by = band.getY();
+							band.setY(by-bheight);
+							for (ComponentsInterface l : band.componentsList) {
 								l.setY(l.getY()-bheight);
 							}
+							for (ComponentsInterface l : Globals.componentList) {
+								if (l.getBand() == null) {
+									l.setY(l.getY()-bheight);
+								}
+							}
 						}
-					}
-					try {
-						PropertiesPanel.setPropertiesPanel();
-					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-						e1.printStackTrace();
-					}
-					Globals.orderBands();
-					Globals.content.repaint(200);
-					Globals.setPages(false);
+						try {
+							PropertiesPanel.setPropertiesPanel();
+						} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+							e1.printStackTrace();
+						}
+						Globals.orderBands();
+						Globals.content.repaint(200);
+						Globals.setPages(false);
+					});
 				});
 				popMenu.add(Globals.trans.getString("ADD_BAND_BEFORE")).addActionListener(e -> {
-					PMainWindow.addBandBefore(100, Globals.activeBand);
+					UndoService.execute(() -> PMainWindow.addBandBefore(100, Globals.activeBand));
 				});
 				popMenu.add(Globals.trans.getString("ADD_BAND_AFTER")).addActionListener(e -> {
-					PMainWindow.addBandAfter(100, Globals.activeBand);
+					UndoService.execute(() -> PMainWindow.addBandAfter(100, Globals.activeBand));
 				});
 			}
 			popMenu.add(Globals.trans.getString("EXIT")).addActionListener(e -> {
@@ -223,6 +228,7 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 	@Override
 	public void mouseDragged(MouseEvent e) {
 		mDrag = true;
+		UndoService.beginGesture();
 		super.mouseDragged(e);
 		if (Globals.activeComponent != null) {
 			for (ComponentsInterface c : Globals.selectionList) {
@@ -364,35 +370,39 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 	public void mouseReleased(MouseEvent e) {
 		super.mouseReleased(e);
 		resizeBand = false;
-		if (Globals.activeBand != null) {
-			Globals.page.setCursor(Cursor.getDefaultCursor());
-			Globals.activeBand.setCursor(Cursor.getDefaultCursor());
-			if (Globals.nextBand != null) {
-				Globals.nextBand.setCursor(Cursor.getDefaultCursor());
-			}
-		}
-		if (Globals.selectionList.size() > 0 && Globals.activeComponent == null)
-			Globals.activeComponent = Globals.selectionList.get(Globals.selectionList.size() - 1);
-		if (mDrag) {
-			selectionRectangle = new Rectangle2D.Double(sY, sX, 0, 0);
-			Globals.setSelectionRectangle(selectionRectangle);
-			switch (mouseMode) {
-			case COMPONENT:
-				if ((int) (e.getX() / Globals.zoomLevel) > sX && (int) (e.getY() / Globals.zoomLevel) > sY) {
-					PMainWindow.addComponent(0, sX, sY, (int) (e.getX() / Globals.zoomLevel) - sX,
-							(int) (e.getY() / Globals.zoomLevel) - sY, selectedComponentMode);
-				}
-				break;
-			default:
-				break;
-			}
-		}
 		try {
-			PropertiesPanel.setPropertiesPanel();
-		} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-			e1.printStackTrace();
+			if (Globals.activeBand != null) {
+				Globals.page.setCursor(Cursor.getDefaultCursor());
+				Globals.activeBand.setCursor(Cursor.getDefaultCursor());
+				if (Globals.nextBand != null) {
+					Globals.nextBand.setCursor(Cursor.getDefaultCursor());
+				}
+			}
+			if (Globals.selectionList.size() > 0 && Globals.activeComponent == null)
+				Globals.activeComponent = Globals.selectionList.get(Globals.selectionList.size() - 1);
+			if (mDrag) {
+				selectionRectangle = new Rectangle2D.Double(sY, sX, 0, 0);
+				Globals.setSelectionRectangle(selectionRectangle);
+				switch (mouseMode) {
+				case COMPONENT:
+					if ((int) (e.getX() / Globals.zoomLevel) > sX && (int) (e.getY() / Globals.zoomLevel) > sY) {
+						PMainWindow.addComponent(0, sX, sY, (int) (e.getX() / Globals.zoomLevel) - sX,
+								(int) (e.getY() / Globals.zoomLevel) - sY, selectedComponentMode);
+					}
+					break;
+				default:
+					break;
+				}
+			}
+			try {
+				PropertiesPanel.setPropertiesPanel();
+			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+				e1.printStackTrace();
+			}
+		} finally {
+			mDrag = false;
+			UndoService.endGesture();
 		}
-		mDrag = false;
 	}
 	@Override
 	public void mouseWheelMoved(MouseWheelEvent e) {

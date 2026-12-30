@@ -9,15 +9,20 @@ import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -27,6 +32,7 @@ import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JScrollPane;
 import javax.swing.JViewport;
+import javax.swing.KeyStroke;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.ScrollPaneLayout;
 
@@ -45,8 +51,10 @@ import projektant.services.DataService;
 import projektant.services.FilesService;
 import projektant.services.ReportPdfService;
 import projektant.services.ReportPrintService;
+import projektant.services.UndoService;
 import projektant.windows.ComponentsListWindow;
-import projektant.windows.PageSettingsWindow;
+import projektant.windows.FormatHelpWindow;
+import projektant.windows.ReportSettingsWindow;
 import projektant.windows.ParametersWindow;
 import projektant.windows.PreviewWindow;
 import projektant.windows.PropertiesEditorWindow;
@@ -57,7 +65,16 @@ public class PMainWindow extends JFrame {
 	public static JScrollPane scrollPanel;
 	static MouseCheck mouseActionCheck;
 	private static JMenuBar menuBar;
+	private static JMenuItem undoMenuItem, redoMenuItem;
 	protected static JLayeredPane propertiesPanel;
+	public static void updateUndoRedoMenu() {
+		if (undoMenuItem != null) {
+			undoMenuItem.setEnabled(UndoService.canUndo());
+		}
+		if (redoMenuItem != null) {
+			redoMenuItem.setEnabled(UndoService.canRedo());
+		}
+	}
 	public static void addBand(int height) {
 		addBand(height, -1, BandType.NORMAL.name());
 	}
@@ -68,7 +85,7 @@ public class PMainWindow extends JFrame {
 		addBand(height, index, BandType.NORMAL.name());
 	}
 	public static void addBand(int height, int index, String type) {
-		int bandY = 0;
+		int bandY = Globals.getContentTopPx();
 		if (index == -1) {
 			for (Band b : Globals.bandList) {
 				bandY += b.getHeight();
@@ -100,7 +117,7 @@ public class PMainWindow extends JFrame {
 		if (index == -1) Globals.bandList.add(Globals.bandPointer);
 		else Globals.bandList.add(index, Globals.bandPointer);
 		Globals.content.add(Globals.bandPointer, 0);
-		Globals.bandPointer.setBounds(0, bandY, Globals.page.getWidth(), height);
+		Globals.bandPointer.setBounds(Globals.getContentLeftPx(), bandY, Globals.getContentWidthPx(), height);
 		Globals.bandPointer.setBandTypeXML(type);
 		Globals.orderBands();
 		Globals.setPages(false);
@@ -138,12 +155,14 @@ public class PMainWindow extends JFrame {
 	/**
 	 * Launch the application, or print/export a report when called with
 	 * {@code <report.zrpt> <printer name>} (optionally prefixed with {@code --print})
-	 * or {@code --pdf <report.zrpt> <output.pdf>}.
+	 * or {@code --pdf <report.zrpt> <output.pdf>}. Called with only
+	 * {@code <report.zrpt>}, the report is opened in the editor.
 	 * Additional {@code name=value} (or {@code name = value}) arguments are saved
 	 * to {@link DataService#Parameters}.
 	 */
 	public static void main(String[] args) {
 		String reportFile = null;
+		String reportToOpen = null;
 		String printerName = null;
 		String pdfFile = null;
 		int paramStart = 0;
@@ -168,6 +187,10 @@ public class PMainWindow extends JFrame {
 			reportFile = args[0];
 			printerName = args[1];
 			paramStart = 2;
+		} else if (args.length >= 1 && !looksLikeParameter(args[0])
+				&& (args.length == 1 || looksLikeParameter(args[1]))) {
+			reportToOpen = args[0];
+			paramStart = 1;
 		} else if ((args.length > 0 && looksLikeParameter(args[0])) || args.length == 0) {
 			paramStart = 0;
 		} else {
@@ -194,12 +217,16 @@ public class PMainWindow extends JFrame {
 			System.exit(0);
 			return;
 		}
+		final String fileToOpen = reportToOpen;
 		EventQueue.invokeLater(new Runnable() {
 			public void run() {
 				try {
 					Globals.mainWindow = new PMainWindow(); // konstruktor
 					Globals.mainWindow.windowInitialize();
 					Globals.mainWindow.addListeners();
+					if (fileToOpen != null) {
+						FilesService.OpenReport(new File(fileToOpen));
+					}
 				} catch (Exception e) {
 					e.printStackTrace();
 				}
@@ -207,7 +234,7 @@ public class PMainWindow extends JFrame {
 		});
 	}
 	private static void printUsageAndExit() {
-		System.err.println("Usage: java projektant.PMainWindow [--pdf <report.zrpt> <output.pdf> | <report.zrpt> <printer name> | --print <report.zrpt> <printer name>] [param=value ...]");
+		System.err.println("Usage: java projektant.PMainWindow [--pdf <report.zrpt> <output.pdf> | <report.zrpt> [<printer name>] | --print <report.zrpt> <printer name>] [param=value ...]");
 		System.exit(2);
 	}
 	private static boolean looksLikeParameter(String arg) {
@@ -308,15 +335,30 @@ public class PMainWindow extends JFrame {
 		menu = new JLayeredPane();
 		propertiesPanel = new JLayeredPane();
 		Globals.content = new ExtPanel();
+		Globals.content.drawPageGuides = true;
+		Globals.content.drawMarginWarnings = true;
 		Globals.page = new ExtPanel();
 		scrollPanel = new JScrollPane();
 		AppProperties.readProperties();
 		applyLocale();
 		createMenuBar();
+		installFormatHelpShortcut();
 		setFocusable(true);
 		Globals.content.setFocusable(true);
 		Globals.content.isZoomed = true;
 		requestFocusInWindow();
+	}
+	private void installFormatHelpShortcut() {
+		getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+				.put(KeyStroke.getKeyStroke(KeyEvent.VK_F1, 0), "formatHelp");
+		getRootPane().getActionMap().put("formatHelp", new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				new FormatHelpWindow();
+			}
+		});
 	}
 	private void addListeners() {
 		addKeyListener(new KeyCheck());
@@ -385,8 +427,16 @@ public class PMainWindow extends JFrame {
 		});
 		jMenu.add(menuItem);
 		menuItem = new JMenuItem(Globals.trans.getString("SAVE"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK));
 		menuItem.addActionListener(e -> {
 			FilesService.SaveReport();
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("SAVE_AS"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S,
+				InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK));
+		menuItem.addActionListener(e -> {
+			FilesService.SaveReportAs();
 		});
 		jMenu.add(menuItem);
 		jMenu.add(new JMenuItem("--"));
@@ -397,15 +447,31 @@ public class PMainWindow extends JFrame {
 		jMenu.add(menuItem);
 		menuBar.add(jMenu);
 
+		jMenu = new JMenu(Globals.trans.getString("EDIT"));
+		undoMenuItem = new JMenuItem(Globals.trans.getString("UNDO"));
+		undoMenuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK));
+		undoMenuItem.addActionListener(e -> {
+			UndoService.undo();
+		});
+		jMenu.add(undoMenuItem);
+		redoMenuItem = new JMenuItem(Globals.trans.getString("REDO"));
+		redoMenuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Y, InputEvent.CTRL_DOWN_MASK));
+		redoMenuItem.addActionListener(e -> {
+			UndoService.redo();
+		});
+		jMenu.add(redoMenuItem);
+		menuBar.add(jMenu);
+		updateUndoRedoMenu();
+
 		jMenu = new JMenu(Globals.trans.getString("SETTINGS"));
 		menuItem = new JMenuItem(Globals.trans.getString("CONNECTION_SETTINGS"));
 		menuItem.addActionListener(e -> {
 			new PropertiesEditorWindow();
 		});
 		jMenu.add(menuItem);
-		menuItem = new JMenuItem(Globals.trans.getString("PAGE_SETTINGS"));
+		menuItem = new JMenuItem(Globals.trans.getString("REPORT_SETTINGS"));
 		menuItem.addActionListener(e -> {
-			new PageSettingsWindow();
+			new ReportSettingsWindow();
 		});
 		jMenu.add(menuItem);
 		menuItem = new JMenuItem(Globals.trans.getString("PARAMETERS"));
@@ -592,6 +658,7 @@ public class PMainWindow extends JFrame {
 		}
 	}
 	private void createWindow() {
+		setTitle("Projektant");
 		setBounds(100, 100, 900, 300);
 		setExtendedState(JFrame.MAXIMIZED_BOTH);
 		setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);

@@ -64,6 +64,7 @@ import projektant.listeners.MouseCheck;
 import projektant.services.AppProperties;
 import projektant.services.DataService;
 import projektant.services.PasswordEncryption;
+import projektant.services.UndoService;
 import projektant.types.DBField;
 
 public class Globals {
@@ -108,6 +109,15 @@ public class Globals {
 			{1000,1400}, {680,980}, {480,680}, {340,480}, {240,170}, {85,120},
 			{917,1279}, {648,917}, {458,648}, {324,458}, {229,324}, {164,229}, {114,162},
 			{210,99},{85,55},{90,50},{216,279},{215,330}};
+	public static final int PX_PER_MM = 5;
+	/** Page margins in pixels (5 px = 1 mm), measured from each edge of a single page. */
+	public static int marginLeft = 0, marginRight = 0, marginTop = 0, marginBottom = 0;
+	/**
+	 * Decimal separator ('.' or ',') for numbers formatted in this report,
+	 * saved in the report file. Zero means "not set yet" and
+	 * {@link #getDecimalSeparator()} then falls back to the UI language.
+	 */
+	public static char decimalSeparator;
 	public static ResourceBundle trans = ResourceBundle.getBundle("locale/text", Globals.lang);
 	public static Border borderSelected = BorderFactory.createDashedBorder(Color.blue, 5, 5);
 	public static Border borderDefault = BorderFactory.createDashedBorder(Color.lightGray, 1, 3);
@@ -364,19 +374,133 @@ public class Globals {
 		}
 		orderBands();
 	}
+	/** Decimal separator implied by the current UI language (Polish reports use ','). */
+	public static char getDefaultDecimalSeparator() {
+		return lang != null && "pl".equalsIgnoreCase(lang.getLanguage()) ? ',' : '.';
+	}
+	/** Report decimal separator; falls back to the UI language when not set or invalid. */
+	public static char getDecimalSeparator() {
+		return decimalSeparator == ',' || decimalSeparator == '.' ? decimalSeparator
+				: getDefaultDecimalSeparator();
+	}
+	public static void setDecimalSeparator(char separator) {
+		decimalSeparator = separator == ',' ? ',' : '.';
+	}
+	/** Writes the page size, page count, margins (all in mm) and the decimal separator to a REPORT element. */
+	public static void setReportPageAttributes(Element root) {
+		root.setAttribute("X", Integer.toString(page.getWidth() / PX_PER_MM));
+		root.setAttribute("Y", Integer.toString(page.getHeight() / PX_PER_MM));
+		root.setAttribute("pageCount", Integer.toString(Math.max(1, page.pageCount)));
+		root.setAttribute("MarginLeft", Integer.toString(marginLeft / PX_PER_MM));
+		root.setAttribute("MarginRight", Integer.toString(marginRight / PX_PER_MM));
+		root.setAttribute("MarginTop", Integer.toString(marginTop / PX_PER_MM));
+		root.setAttribute("MarginBottom", Integer.toString(marginBottom / PX_PER_MM));
+		root.setAttribute("DecimalSeparator", Character.toString(getDecimalSeparator()));
+	}
+	private static int getReportIntAttribute(Node node, String name, int defaultValue) {
+		Node attribute = node.getAttributes().getNamedItem(name);
+		if (attribute == null || attribute.getNodeValue() == null || attribute.getNodeValue().isEmpty()) {
+			return defaultValue;
+		}
+		try {
+			return Integer.parseInt(attribute.getNodeValue().trim());
+		} catch (NumberFormatException e) {
+			return defaultValue;
+		}
+	}
+	/**
+	 * Applies page size, page count, margins and the decimal separator from a
+	 * REPORT element. Missing Margin* attributes mean 0 and a missing or
+	 * invalid DecimalSeparator falls back to the UI language, both for
+	 * backward compatibility with old reports.
+	 */
+	public static void applyReportGeometry(Node root) {
+		if (root == null) {
+			throw new IllegalArgumentException("Missing REPORT element");
+		}
+		int pageX = getReportIntAttribute(root, "X", -1) * PX_PER_MM;
+		int pageY = getReportIntAttribute(root, "Y", -1) * PX_PER_MM;
+		int pageCount = Math.max(1, getReportIntAttribute(root, "pageCount", 1));
+		if (pageX <= 0 || pageY <= 0) {
+			throw new IllegalArgumentException("Invalid page size");
+		}
+		int newLeft = Math.max(0, getReportIntAttribute(root, "MarginLeft", 0) * PX_PER_MM);
+		int newRight = Math.max(0, getReportIntAttribute(root, "MarginRight", 0) * PX_PER_MM);
+		int newTop = Math.max(0, getReportIntAttribute(root, "MarginTop", 0) * PX_PER_MM);
+		int newBottom = Math.max(0, getReportIntAttribute(root, "MarginBottom", 0) * PX_PER_MM);
+		if (newLeft >= pageX) {
+			newLeft = Math.max(0, pageX - PX_PER_MM);
+		}
+		if (newLeft + newRight >= pageX) {
+			newRight = Math.max(0, pageX - newLeft - PX_PER_MM);
+		}
+		if (newTop >= pageY) {
+			newTop = Math.max(0, pageY - PX_PER_MM);
+		}
+		if (newTop + newBottom >= pageY) {
+			newBottom = Math.max(0, pageY - newTop - PX_PER_MM);
+		}
+		marginLeft = newLeft;
+		marginRight = newRight;
+		marginTop = newTop;
+		marginBottom = newBottom;
+		Node separatorAttribute = root.getAttributes() == null ? null
+				: root.getAttributes().getNamedItem("DecimalSeparator");
+		String separatorValue = separatorAttribute == null || separatorAttribute.getNodeValue() == null
+				? "" : separatorAttribute.getNodeValue().trim();
+		if (",".equals(separatorValue)) {
+			decimalSeparator = ',';
+		} else if (".".equals(separatorValue)) {
+			decimalSeparator = '.';
+		} else {
+			decimalSeparator = getDefaultDecimalSeparator();
+		}
+		page.pageCount = pageCount;
+		page.setBounds(0, 0, pageX, pageY);
+		page.setPreferredSize(new Dimension(pageX, pageY));
+		orderBands();
+		updateBandGeometry();
+	}
+	/** Width of a single physical page in pixels. */
+	public static int getPageWidthPx() {
+		return page.getWidth();
+	}
+	/** Height of a single physical page in pixels. */
+	public static int getOnePageHeightPx() {
+		return page.getHeight() / Math.max(1, page.pageCount);
+	}
+	/** Left edge of the usable page area (content box). */
+	public static int getContentLeftPx() {
+		return marginLeft;
+	}
+	/** Top edge of the usable page area (content box). */
+	public static int getContentTopPx() {
+		return marginTop;
+	}
+	/** Width of the usable page area (content box). */
+	public static int getContentWidthPx() {
+		return Math.max(1, getPageWidthPx() - marginLeft - marginRight);
+	}
+	/** Height of the usable page area (content box) on a single page. */
+	public static int getContentHeightPx() {
+		return Math.max(1, getOnePageHeightPx() - marginTop - marginBottom);
+	}
+	/** Aligns every band to the usable area horizontally, preserving its Y and height. */
+	public static void updateBandGeometry() {
+		int left = getContentLeftPx();
+		int width = getContentWidthPx();
+		for (Band b : bandList) {
+			if (b.getX() != left || b.getWidth() != width) {
+				b.setBounds(left, b.getY(), width, b.getHeight());
+			}
+		}
+	}
 	@SuppressWarnings("unchecked")
 	public static void parseDocToComponents(Document doc, boolean setZorder, boolean select) {
 		List<String> zOrdersList = new ArrayList<String>();
 		Node root = doc.getElementsByTagName("REPORT").item(0);
 		try {
-			int PageX = Integer.parseInt(root.getAttributes().getNamedItem("X").getNodeValue())*5;
-			int PageY = Integer.parseInt(root.getAttributes().getNamedItem("Y").getNodeValue())*5;
-			page.pageCount = Integer.parseInt(root.getAttributes().getNamedItem("pageCount").getNodeValue());
-			Globals.page.setBounds(0, 0, PageX, PageY);
-			Globals.page.setPreferredSize(new Dimension(PageX, PageY));
-			for(Band b : Globals.bandList) {
-				b.setWidth(PageX);
-			}
+			applyReportGeometry(root);
 		} catch (Exception e) {
 		}
 		NodeList nodeList = doc.getElementsByTagName("COMPONENT");
@@ -429,21 +553,23 @@ public class Globals {
 		Globals.content.repaint();
 	}
 	public static void pasteSelection() {
-		selectionList.clear();
-		Clipboard systemClipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-		DataFlavor dataFlavor = DataFlavor.stringFlavor;
-		if (systemClipboard.isDataFlavorAvailable(dataFlavor)) {
-			try {
-				String text = (String) systemClipboard.getData(dataFlavor);
-				Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-						.parse(new InputSource(new StringReader(text)));
-				parseDocToComponents(doc, false, true);
-			} catch (UnsupportedFlavorException | IOException | SAXException | ParserConfigurationException e) {
-				//e.printStackTrace();
+		UndoService.execute(() -> {
+			selectionList.clear();
+			Clipboard systemClipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+			DataFlavor dataFlavor = DataFlavor.stringFlavor;
+			if (systemClipboard.isDataFlavorAvailable(dataFlavor)) {
+				try {
+					String text = (String) systemClipboard.getData(dataFlavor);
+					Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+							.parse(new InputSource(new StringReader(text)));
+					parseDocToComponents(doc, false, true);
+				} catch (UnsupportedFlavorException | IOException | SAXException | ParserConfigurationException e) {
+					//e.printStackTrace();
+				}
 			}
-		}
-		MouseCheck.mouseMode = MouseMode.MOVE;
-		content.repaint();
+			MouseCheck.mouseMode = MouseMode.MOVE;
+			content.repaint();
+		});
 	}
 	public static void selectComponent(ComponentsInterface c) {
 		selectComponent(c,false);
@@ -462,20 +588,19 @@ public class Globals {
 	}
 	public static void setPages(boolean pageSizeChange) {
 		int width = Globals.page.getWidth();
-		int height = Globals.page.getHeight()/page.pageCount;
-		int neededHeight = height;
-		int addPagesNeeded = 0;
+		int onePageHeight = getOnePageHeightPx();
+		int contentHeight = Math.max(1, onePageHeight - marginTop - marginBottom);
+		int neededContentHeight = 0;
 		if (Globals.bandList.size() > 0) {
 			Band b  = Globals.bandList.get(Globals.bandList.size()-1);
 			int bandEnd = b.getHeight() + b.getY();
-			if(neededHeight < bandEnd){
-				neededHeight = bandEnd;
-			}
+			neededContentHeight = Math.max(0, bandEnd - marginTop);
 		}
-		addPagesNeeded = (int)Math.ceil((double)neededHeight/(double)height) -1;
-		page.pageCount = 1 + addPagesNeeded;
-		content.setSize(new Dimension(width, height*(page.pageCount)));
-		page.setSize(new Dimension(width, height*(page.pageCount)));
+		int newPageCount = Math.max(1, (int)Math.ceil((double)neededContentHeight/(double)contentHeight));
+		page.pageCount = newPageCount;
+		content.setSize(new Dimension(width, onePageHeight * page.pageCount));
+		page.setSize(new Dimension(width, onePageHeight * page.pageCount));
+		updateBandGeometry();
 	}
 	public static void setSelectionRectangle(Rectangle2D r) {
 		Globals.content.setSelectionRectangle(r);
@@ -666,7 +791,7 @@ public class Globals {
 		b.setBackground(Color.WHITE);
 		b.setBorder(borderDefault);
 		b.setLayout(null);
-		b.setBounds(0, 0, page.getWidth(), 100);
+		b.setBounds(getContentLeftPx(), getContentTopPx(), getContentWidthPx(), 100);
 		// assign the column before adding to bandList so this NORMAL band does not trigger ensureGroupBands on itself
 		setGroupBandColumn(b, column);
 		bandList.add(b);
@@ -723,7 +848,9 @@ public class Globals {
 		}
 	}
 	private static void relayoutBands(List<Band> ordered) {
-		int y = 0;
+		int y = getContentTopPx();
+		int left = getContentLeftPx();
+		int width = getContentWidthPx();
 		for (Band b : ordered) {
 			int delta = y - b.getY();
 			if (delta != 0) {
@@ -731,6 +858,9 @@ public class Globals {
 				for (ComponentsInterface c : b.componentsList) {
 					c.setY(c.getY() + delta);
 				}
+			}
+			if (b.getX() != left || b.getWidth() != width) {
+				b.setBounds(left, y, width, b.getHeight());
 			}
 			y += b.getHeight();
 		}
@@ -741,7 +871,7 @@ public class Globals {
 		}
 	}
 	public static void moveBand(Band band, int index) {
-		int bandY = 0;
+		int bandY = getContentTopPx();
 		int height = band.getHeight();
 		int orgY = band.getY();
 		int orgIndex = bandList.indexOf(band);
@@ -765,7 +895,7 @@ public class Globals {
 			}
 			CurIndex++;
 		}
-		band.setBounds(0, bandY, page.getWidth(), height);
+		band.setBounds(getContentLeftPx(), bandY, getContentWidthPx(), height);
 		for (ComponentsInterface l : bandComponents) {
 			int y = l.getY();
 			l.setY(y - orgY + bandY);

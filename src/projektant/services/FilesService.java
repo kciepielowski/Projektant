@@ -1,6 +1,7 @@
 package projektant.services;
 
 import java.awt.Component;
+import java.awt.GraphicsEnvironment;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -12,6 +13,7 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import javax.swing.JFileChooser;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.filechooser.FileFilter;
@@ -34,6 +36,13 @@ import projektant.PMainWindow;
 import projektant.component.helpers.ComponentsInterface;
 
 public class FilesService {
+	/** Report file associated with the current editor content; null for an unsaved report. */
+	private static File currentReportFile;
+
+	public static File getCurrentReportFile() {
+		return currentReportFile;
+	}
+
 	private static void LocalizeFileDialog(javax.swing.JComponent komponent) {
 		UIManager.put("FileChooser.openDialogTitleText", Globals.trans.getString("openDialogTitleText"));
 		UIManager.put("FileChooser.saveDialogTitleText", Globals.trans.getString("saveDialogTitleText"));
@@ -90,13 +99,25 @@ public class FilesService {
 		return file;
 		}
 	public static void OpenReport() {
-		File file;
+		JFileChooser fd = createReportFileChooser();
+		if (currentReportFile != null) {
+			fd.setSelectedFile(currentReportFile);
+		}
+		int returnVal = fd.showOpenDialog(Globals.mainWindow);
+		if (returnVal != JFileChooser.APPROVE_OPTION) {
+			return;
+		}
+		File file = normalizeReportFile(fd.getSelectedFile());
+		OpenReport(file);
+	}
+
+	private static JFileChooser createReportFileChooser() {
 		JFileChooser fd = new JFileChooser();
 		LocalizeFileDialog(fd);
 		FileFilter ff = new FileFilter() {
 			@Override
 			public boolean accept(File f) {
-				return (f.getName().toLowerCase().endsWith(".zrpt") || f.isDirectory());
+				return (f.isDirectory() || f.getName().toLowerCase().endsWith(".zrpt"));
 			}
 
 			@Override
@@ -106,20 +127,38 @@ public class FilesService {
 		};
 		fd.addChoosableFileFilter(ff);
 		fd.removeChoosableFileFilter(fd.getChoosableFileFilters()[0]);
-		int returnVal = fd.showOpenDialog(Globals.mainWindow);
-		if (returnVal == JFileChooser.APPROVE_OPTION) {
-			file = fd.getSelectedFile();
-			if (!file.getName().toLowerCase().endsWith(".zrpt"))
-				file = new File(file.getAbsolutePath() + ".zrpt");
-		} else {
-			return;
-		}
-		OpenReport(file);
+		return fd;
 	}
+
+	private static File normalizeReportFile(File file) {
+		if (file == null) {
+			return null;
+		}
+		File normalized = file.isAbsolute() ? file : file.getAbsoluteFile();
+		if (!normalized.getName().toLowerCase().endsWith(".zrpt")) {
+			File parent = normalized.getParentFile();
+			String fileName = normalized.getName() + ".zrpt";
+			normalized = parent == null ? new File(fileName) : new File(parent, fileName);
+		}
+		return normalized;
+	}
+
+	private static void setCurrentReportFile(File file) {
+		currentReportFile = file;
+		if (Globals.mainWindow != null) {
+			Globals.mainWindow.setTitle(file == null ? "Projektant" : file.getName() + " - Projektant");
+		}
+	}
+
 	public static void OpenReport(File file) {
 		if (file == null) {
 			return;
 		}
+		// OpenReport(File) receives the exact path to open; extension completion is
+		// only applied to paths chosen in the file dialog.
+		File reportFile = file.isAbsolute() ? file : file.getAbsoluteFile();
+		projektant.PropertiesPanel.commitPendingEdit();
+		UndoService.reset();
 		Globals.activeComponent = null;
 		Globals.activeBand = null;
 		Globals.bandPointer = null;
@@ -143,7 +182,8 @@ public class FilesService {
 		}
 		Globals.selectionList.clear();
 		PMainWindow.refreshPropertiesPanel();
-		try (ZipFile zipFile = new ZipFile(file)) {
+		boolean reportLoaded = false;
+		try (ZipFile zipFile = new ZipFile(reportFile)) {
 			ZipEntry zipEntry = zipFile.getEntry("bands.xml");
 			try (InputStream inputStream = new BufferedInputStream(zipFile.getInputStream(zipEntry))) {
 				DocumentBuilderFactory docFactory = DocumentBuilderFactory.newInstance();
@@ -162,46 +202,64 @@ public class FilesService {
 			} catch (ParserConfigurationException | SAXException e) {
 				e.printStackTrace();
 			}
+			reportLoaded = true;
 		} catch (IOException e) {
 			e.printStackTrace();
+			setCurrentReportFile(null);
+		}
+		if (reportLoaded) {
+			setCurrentReportFile(reportFile);
 		}
 		Globals.content.repaint();
 		Globals.setPages(true);
 	}
 
 	public static void SaveReport() {
-		File file;
+		if (currentReportFile == null) {
+			SaveReportAs();
+			return;
+		}
+		writeReportFile(currentReportFile);
+	}
+
+	public static void SaveReportAs() {
+		JFileChooser fd = createReportFileChooser();
+		fd.setDialogTitle(Globals.trans.getString("SAVE_AS"));
+		if (currentReportFile != null) {
+			fd.setSelectedFile(currentReportFile);
+		}
+		int returnVal = fd.showSaveDialog(Globals.mainWindow);
+		if (returnVal != JFileChooser.APPROVE_OPTION) {
+			return;
+		}
+		File file = normalizeReportFile(fd.getSelectedFile());
+		if (file == null) {
+			return;
+		}
+		if (file.exists() && !file.equals(currentReportFile)) {
+			String message = Globals.trans.getString("CONFIRM_REPLACE_MESSAGE")
+					+ System.lineSeparator() + file.getAbsolutePath();
+			int answer = JOptionPane.showConfirmDialog(Globals.mainWindow, message,
+					Globals.trans.getString("CONFIRM_REPLACE_TITLE"),
+					JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+			if (answer != JOptionPane.YES_OPTION) {
+				return;
+			}
+		}
+		if (writeReportFile(file)) {
+			setCurrentReportFile(file);
+		}
+	}
+
+	private static boolean writeReportFile(File file) {
 		File tmpFileC = new File("ReportsComponents.tmp");
 		File tmpFileB = new File("ReportsBands.tmp");
-		JFileChooser fd = new JFileChooser();
-		LocalizeFileDialog(fd);
-		FileFilter ff = new FileFilter() {
-			@Override
-			public boolean accept(File f) {
-				return (f.getName().toLowerCase().endsWith(".zrpt") || f.isDirectory());
-			}
-			@Override
-			public String getDescription() {
-				return "ZRPT file";
-			}
-		};
-		fd.addChoosableFileFilter(ff);
-		fd.removeChoosableFileFilter(fd.getChoosableFileFilters()[0]);
-		int returnVal = fd.showSaveDialog(Globals.mainWindow);
-		if (returnVal == JFileChooser.APPROVE_OPTION) {
-			file = fd.getSelectedFile();
-			if (!file.getName().toLowerCase().endsWith(".zrpt"))
-				file = new File(file.getAbsolutePath() + ".zrpt");
-		} else
-			return;
 		try {
 			DocumentBuilderFactory docFactory = DocumentBuilderFactory.newInstance();
 			DocumentBuilder docBuilder = docFactory.newDocumentBuilder();
 			Document doc = docBuilder.newDocument();
 			Element root = doc.createElement("REPORT");
-			root.setAttribute("X", Integer.toString(Globals.page.getWidth()/5));
-			root.setAttribute("Y", Integer.toString(Globals.page.getHeight()/5));
-			root.setAttribute("pageCount", Integer.toString(Globals.page.pageCount));
+			Globals.setReportPageAttributes(root);
 			doc.appendChild(root);
 			for (ComponentsInterface c : Globals.componentList) {
 				Element childElement = c.getAsXMLElement(doc);
@@ -214,35 +272,53 @@ public class FilesService {
 			DOMSource source = new DOMSource(doc);
 			StreamResult result = new StreamResult(tmpFileC);
 			transformer.transform(source, result);
-			ZipOutputStream outputStream = new ZipOutputStream(new FileOutputStream(file));
-			outputStream.putNextEntry(new ZipEntry("components.xml"));
-			byte[] bytesC = Files.readAllBytes(tmpFileC.toPath());
-			outputStream.write(bytesC, 0, bytesC.length);
-			outputStream.closeEntry();
-			// Bands
-			doc = docBuilder.newDocument();
-			root = doc.createElement("BANDS");
-			doc.appendChild(root);
-			for (Band b : Globals.bandList) {
-				Element childElement = b.getAsXMLElement(doc);
-				root.appendChild(childElement);
+			try (ZipOutputStream outputStream = new ZipOutputStream(new FileOutputStream(file))) {
+				outputStream.putNextEntry(new ZipEntry("components.xml"));
+				byte[] bytesC = Files.readAllBytes(tmpFileC.toPath());
+				outputStream.write(bytesC, 0, bytesC.length);
+				outputStream.closeEntry();
+				// Bands
+				doc = docBuilder.newDocument();
+				root = doc.createElement("BANDS");
+				doc.appendChild(root);
+				for (Band b : Globals.bandList) {
+					Element childElement = b.getAsXMLElement(doc);
+					root.appendChild(childElement);
+				}
+				source = new DOMSource(doc);
+				result = new StreamResult(tmpFileB);
+				transformer.transform(source, result);
+				outputStream.putNextEntry(new ZipEntry("bands.xml"));
+				byte[] bytesB = Files.readAllBytes(tmpFileB.toPath());
+				outputStream.write(bytesB, 0, bytesB.length);
+				outputStream.closeEntry();
 			}
-			source = new DOMSource(doc);
-			result = new StreamResult(tmpFileB);
-			transformer.transform(source, result);
-			outputStream.putNextEntry(new ZipEntry("bands.xml"));
-			byte[] bytesB = Files.readAllBytes(tmpFileB.toPath());
-			outputStream.write(bytesB, 0, bytesB.length);
-			outputStream.closeEntry();
-			outputStream.close();
 		} catch (ParserConfigurationException | TransformerException | IOException e) {
 			e.printStackTrace();
+			showSaveError(e);
+			return false;
+		} finally {
+			try {
+				tmpFileC.delete();
+			} catch (SecurityException e) {
+				e.printStackTrace();
+			}
+			try {
+				tmpFileB.delete();
+			} catch (SecurityException e) {
+				e.printStackTrace();
+			}
 		}
-		try {
-			tmpFileC.delete();
-			tmpFileB.delete();
-		} catch (SecurityException e) {
-			e.printStackTrace();
+		return true;
+	}
+
+	private static void showSaveError(Exception e) {
+		if (GraphicsEnvironment.isHeadless()) {
+			return;
 		}
+		String message = Globals.trans.getString("SAVE_ERROR_MESSAGE")
+				+ System.lineSeparator() + e.getLocalizedMessage();
+		JOptionPane.showMessageDialog(Globals.mainWindow, message,
+				Globals.trans.getString("SAVE_ERROR_TITLE"), JOptionPane.ERROR_MESSAGE);
 	}
 }

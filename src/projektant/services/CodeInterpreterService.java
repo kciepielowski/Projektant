@@ -93,6 +93,7 @@ public class CodeInterpreterService {
 			item.Name = field.Name;
 			item.Type = field.Type;
 			item.Value = field.Value;
+			item.RawValue = field.RawValue;
 			copy.add(item);
 		}
 		return copy;
@@ -381,7 +382,14 @@ public class CodeInterpreterService {
 	public static java.util.List<String> getSuggestions(String componentName) {
 		ComponentsInterface c = getComponent(componentName);
 		if (c == null) {
-			return java.util.Collections.<String>emptyList();
+			Band b = getBand(componentName);
+			if(b==null) {
+				return java.util.Collections.<String>emptyList();
+			}else {
+				ArrayList<String> names = new ArrayList<String>();
+				names.add("hidden");
+				return names;
+			}
 		}
 		Map<String, Property> props = propertiesOf(c);
 		TreeSet<String> names = new TreeSet<String>();
@@ -889,6 +897,7 @@ public class CodeInterpreterService {
 			DBField field = findField(ref);
 			if (field != null) {
 				field.Value = text;
+				field.RawValue = null;
 			} else {
 				DataService.setParameter(ref.name, text);
 			}
@@ -926,6 +935,7 @@ public class CodeInterpreterService {
 			list.add(field);
 		}
 		field.Value = value;
+		field.RawValue = null;
 	}
 
 	private static boolean isIntegerText(String value) {
