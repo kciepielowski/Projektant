@@ -30,12 +30,17 @@ import projektant.types.DBField;
  * checks whether one text contains another.
  * Data values are referenced as fields.NAME / params.NAME / DataService.FieldList.NAME /
  * DataService.Parameters.NAME or :NAME (FieldList first, then Parameters).
+ *
+ * Script variables can be assigned with name = value; (or declared with
+ * var name = value; / let name = value;) and read by name or vars.name.
+ * Variables are local to a single code execution and are case-insensitive.
  */
 public class CodeInterpreterService {
 
 	private static final int SOURCE_FIELD = 0;
 	private static final int SOURCE_PARAM = 1;
 	private static final int SOURCE_ANY = 2;
+	private static final int SOURCE_VAR = 3;
 
 	private static List<String> errorSink;
 
@@ -146,7 +151,7 @@ public class CodeInterpreterService {
 		if (code == null || code.trim().isEmpty()) {
 			return;
 		}
-		Parser parser = new Parser(tokenize(code), is_execute);
+		Parser parser = new Parser(tokenize(code), is_execute, new HashMap<String, Object>());
 		parser.parseStatements(false);
 		if (parser.hasNext()) {
 			parser.error("Unexpected token '" + parser.peek().value + "'");
@@ -405,11 +410,13 @@ public class CodeInterpreterService {
 	private static class Parser {
 		private final List<Token> tokens;
 		private final boolean execute;
+		private final Map<String, Object> variables;
 		private int pos;
 
-		Parser(List<Token> tokens, boolean execute) {
+		Parser(List<Token> tokens, boolean execute, Map<String, Object> variables) {
 			this.tokens = tokens;
 			this.execute = execute;
+			this.variables = variables;
 		}
 
 		boolean hasNext() {
@@ -471,6 +478,15 @@ public class CodeInterpreterService {
 					parseIf();
 					continue;
 				}
+				if (isVariableDeclaration()) {
+					pos++;
+					parseVariableDeclaration();
+					continue;
+				}
+				if (isVariableAssignment()) {
+					parseVariableAssignment();
+					continue;
+				}
 				if (isDataStatement()) {
 					parseDataStatement();
 					continue;
@@ -495,6 +511,97 @@ public class CodeInterpreterService {
 					&& ".".equals(tokens.get(pos + 1).value);
 		}
 
+		private boolean isVariableAssignment() {
+			Token t = peek();
+			if (t == null || t.type != TokenType.WORD || pos + 1 >= tokens.size()) {
+				return false;
+			}
+			Token op = tokens.get(pos + 1);
+			return op.type == TokenType.SYMBOL && isAssignmentOperator(op.value);
+		}
+
+		private boolean isVariableDeclaration() {
+			Token t = peek();
+			return t != null && t.type == TokenType.WORD
+					&& ("var".equalsIgnoreCase(t.value) || "let".equalsIgnoreCase(t.value));
+		}
+
+		private void parseVariableDeclaration() {
+			if (!hasNext() || peek().type != TokenType.WORD) {
+				error("Expected variable name after var/let");
+				recover();
+				return;
+			}
+			Token nameToken = next();
+			String name = nameToken.value;
+			if (!isVariableName(name)) {
+				error("Invalid variable name '" + name + "'");
+				recover();
+				return;
+			}
+			Object value = "";
+			if (match("=")) {
+				value = parseExpression();
+			} else if (!peekSymbol(";")) {
+				error("Expected '=' or ';' after variable name '" + name + "'");
+			}
+			expect(";");
+			if (execute) {
+				if (value != null) {
+					variables.put(variableKey(name), value);
+				}
+			} else {
+				variables.put(variableKey(name), value);
+			}
+		}
+
+		private void parseVariableAssignment() {
+			Token nameToken = next();
+			String name = nameToken.value;
+			String op = next().value;
+			if (!isVariableName(name)) {
+				error("Invalid variable name '" + name + "'");
+				recover();
+				return;
+			}
+			Object right = parseExpression();
+			expect(";");
+			if ("=".equals(op)) {
+				if (execute) {
+					if (right != null) {
+						variables.put(variableKey(name), right);
+					}
+				} else {
+					variables.put(variableKey(name), right);
+				}
+				return;
+			}
+			Object left = readVariable(name);
+			Object result = applyCompound(op, left, right);
+			if (result != null) {
+				variables.put(variableKey(name), result);
+			}
+		}
+
+		private Object applyCompound(String op, Object left, Object right) {
+			switch (op) {
+			case "+=": return add(left, right);
+			case "-=": return arithmetic(left, right, "-");
+			case "*=": return arithmetic(left, right, "*");
+			case "/=": return arithmetic(left, right, "/");
+			default: return null;
+			}
+		}
+
+		private Object readVariable(String name) {
+			String key = variableKey(name);
+			if (!variables.containsKey(key)) {
+				error("unknown variable '" + name + "'");
+				return null;
+			}
+			return variables.get(key);
+		}
+
 		private void parseDataStatement() {
 			DataRef ref = parseDataReference();
 			if (ref == null) {
@@ -508,8 +615,16 @@ public class CodeInterpreterService {
 			}
 			Object value = parseExpression();
 			expect(";");
-			if (execute && value != null) {
-				writeData(ref, value);
+			if (ref.source == SOURCE_VAR) {
+				if (execute) {
+					if (value != null) {
+						writeData(ref, value, variables);
+					}
+				} else {
+					variables.put(variableKey(ref.name), value);
+				}
+			} else if (execute && value != null) {
+				writeData(ref, value, variables);
 			}
 		}
 
@@ -726,7 +841,7 @@ public class CodeInterpreterService {
 			}
 			if (t.type == TokenType.SYMBOL && ":".equals(t.value)
 					&& hasNext() && peek().type == TokenType.WORD) {
-				return readData(parseDataReference(t));
+				return readData(parseDataReference(t), variables, !execute);
 			}
 			if (t.type == TokenType.WORD) {
 				if ("true".equalsIgnoreCase(t.value)) {
@@ -737,7 +852,7 @@ public class CodeInterpreterService {
 				}
 				if (isDataNamespace(t.value) && hasNext()
 						&& peek().type == TokenType.SYMBOL && ".".equals(peek().value)) {
-					return readData(parseDataReference(t));
+					return readData(parseDataReference(t), variables, !execute);
 				}
 				if (pos + 1 < tokens.size()
 						&& tokens.get(pos).type == TokenType.SYMBOL
@@ -767,6 +882,10 @@ public class CodeInterpreterService {
 				}
 				if (isBuiltinFunction(t.value) && hasNext() && peekSymbol("(")) {
 					return callBuiltin(t.value, parseArguments());
+				}
+				String variableName = variableKey(t.value);
+				if (variables.containsKey(variableName)) {
+					return variables.get(variableName);
 				}
 				Color named = namedColor(t.value);
 				if (named != null) {
@@ -844,6 +963,8 @@ public class CodeInterpreterService {
 				expect(".");
 			} else if ("field".equals(ns) || "fields".equals(ns) || "fieldlist".equals(ns)) {
 				source = SOURCE_FIELD;
+			} else if (isVariableNamespace(ns)) {
+				source = SOURCE_VAR;
 			} else {
 				source = SOURCE_PARAM;
 			}
@@ -869,22 +990,64 @@ public class CodeInterpreterService {
 		String ns = word.toLowerCase(Locale.ROOT);
 		return "field".equals(ns) || "fields".equals(ns) || "fieldlist".equals(ns)
 				|| "param".equals(ns) || "params".equals(ns) || "parameters".equals(ns)
-				|| "dataservice".equals(ns);
+				|| "dataservice".equals(ns) || isVariableNamespace(ns);
 	}
 
-	private static Object readData(DataRef ref) {
+	private static boolean isVariableNamespace(String ns) {
+		return "var".equals(ns) || "vars".equals(ns)
+				|| "variable".equals(ns) || "variables".equals(ns);
+	}
+
+	private static boolean isAssignmentOperator(String symbol) {
+		return "=".equals(symbol) || "+=".equals(symbol) || "-=".equals(symbol)
+				|| "*=".equals(symbol) || "/=".equals(symbol);
+	}
+
+	private static boolean isVariableName(String name) {
+		if (name == null || name.isEmpty()) {
+			return false;
+		}
+		String lower = name.toLowerCase(Locale.ROOT);
+		return !"true".equals(lower) && !"false".equals(lower)
+				&& !"null".equals(lower) && !"if".equals(lower)
+				&& !"else".equals(lower) && !"var".equals(lower)
+				&& !"let".equals(lower);
+	}
+
+	private static String variableKey(String name) {
+		return name.toLowerCase(Locale.ROOT);
+	}
+
+	private static Object readData(DataRef ref, Map<String, Object> variables, boolean validate) {
 		if (ref == null) {
 			return null;
 		}
+		if (ref.source == SOURCE_VAR) {
+			String key = variableKey(ref.name);
+			if (!variables.containsKey(key)) {
+				error("unknown variable '" + ref.name + "'");
+				return null;
+			}
+			return variables.get(key);
+		}
 		DBField field = findField(ref);
 		if (field == null) {
+			// Database columns and externally supplied parameters may not be loaded
+			// yet while validating code in the editor, so accept them as placeholders.
+			if (validate) {
+				return "1";
+			}
 			error("unknown " + sourceName(ref.source) + " '" + ref.name + "'");
 			return null;
 		}
 		return field.Value == null ? "" : field.Value;
 	}
 
-	private static void writeData(DataRef ref, Object value) {
+	private static void writeData(DataRef ref, Object value, Map<String, Object> variables) {
+		if (ref.source == SOURCE_VAR) {
+			variables.put(variableKey(ref.name), value);
+			return;
+		}
 		String text = valueToText(value);
 		if (text == null) {
 			return;
@@ -953,6 +1116,7 @@ public class CodeInterpreterService {
 		switch (source) {
 		case SOURCE_FIELD: return "field in DataService.FieldList";
 		case SOURCE_PARAM: return "parameter in DataService.Parameters";
+		case SOURCE_VAR: return "variable";
 		default: return "field or parameter";
 		}
 	}
@@ -1399,7 +1563,9 @@ public class CodeInterpreterService {
 			}
 			String two = i + 1 < code.length() ? code.substring(i, i + 2) : "";
 			if ("==".equals(two) || "!=".equals(two) || "<=".equals(two)
-					|| ">=".equals(two) || "&&".equals(two) || "||".equals(two)) {
+					|| ">=".equals(two) || "&&".equals(two) || "||".equals(two)
+					|| "+=".equals(two) || "-=".equals(two) || "*=".equals(two)
+					|| "/=".equals(two)) {
 				tokens.add(new Token(TokenType.SYMBOL, two));
 				i += 2;
 				continue;
