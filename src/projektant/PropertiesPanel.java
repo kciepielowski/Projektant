@@ -1115,6 +1115,9 @@ public class PropertiesPanel {
 					Method method2 = Globals.activeComponent.getClass().getMethod("get" + cf.name);
 					method = Globals.activeComponent.getClass().getMethod("set" + cf.name, parameterTypes);
 					try {
+						if (parameterTypes[0] == float.class) {
+							sVal = Float.toString((float) method2.invoke(Globals.activeComponent));
+						} else {
 						if (parameterTypes[0] == int.class) {
 							sVal = Integer.toString((int) method2.invoke(Globals.activeComponent));
 						} else {
@@ -1127,6 +1130,7 @@ public class PropertiesPanel {
 									sVal = (String) method2.invoke(Globals.activeComponent);
 								}
 							}
+						}
 						}
 					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
 						e1.printStackTrace();

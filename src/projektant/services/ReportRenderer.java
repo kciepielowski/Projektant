@@ -437,10 +437,10 @@ public class ReportRenderer {
 	}
 
 	private int getChainHeight(Band b, Set<Band> visited) {
-		if (b == null || b.isHidden() || !visited.add(b)) {
+		if (b == null || !visited.add(b)) {
 			return 0;
 		}
-		int height = b.getHeight();
+		int height = b.isHidden() ? 0 : b.getHeight();
 		Band child = Globals.getChildBand(b);
 		if (child != null) {
 			height += getChainHeight(child, visited);
@@ -457,13 +457,16 @@ public class ReportRenderer {
 	}
 
 	private void drawBandWithChild(Band b, Document doc, Element root, int yCorrection, Set<Band> visited) {
-		if (b == null || b.isHidden() || !visited.add(b)) {
+		if (b == null || !visited.add(b)) {
 			return;
 		}
+		// Always execute band code so it can toggle hidden; rendering is skipped inside when hidden.
 		drawComponents(b, doc, root, yCorrection);
+		// Hidden band is skipped, but its child bands still print in its place.
+		int bandHeight = b.isHidden() ? 0 : b.getHeight();
 		Band child = Globals.getChildBand(b);
 		if (child != null) {
-			int childYCorrection = yCorrection + b.getY() + b.getHeight() - child.getY();
+			int childYCorrection = yCorrection + b.getY() + bandHeight - child.getY();
 			drawBandWithChild(child, doc, root, childYCorrection, visited);
 		}
 	}
@@ -473,6 +476,9 @@ public class ReportRenderer {
 			root.removeChild(root.getFirstChild());
 		}
 		CodeInterpreterService.execute(b.getCode());
+		if (b.isHidden()) {
+			return;
+		}
 		for(ComponentsInterface c : b.componentsList){
 			if (c.getVisible()) {
 			    Element childElement = c.getAsXMLElement(doc);
@@ -518,8 +524,15 @@ public class ReportRenderer {
 		if (pageFooterSize > 0 && Globals.pageFooterBand != null && !Globals.pageFooterBand.isHidden()) {
 			YCorrection = ((pageCount * onePageHeight) - marginBottom - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
 			processBand(Globals.pageFooterBand, 2);
+		} else if (pageFooterSize > 0 && Globals.pageFooterBand != null && Globals.pageFooterBand.isHidden() && Globals.getChildBand(Globals.pageFooterBand) != null) {
+			YCorrection = ((pageCount * onePageHeight) - marginBottom - Globals.pageFooterBand.getY() - pageFooterSize - footerSize);
+			processBand(Globals.pageFooterBand, 2);
 		}
 		if (Globals.pageHeaderBand != null && !Globals.pageHeaderBand.isHidden() && special != 3) {
+			YCorrection = (reqHeight + marginTop - Globals.pageHeaderBand.getY());
+			processBand(Globals.pageHeaderBand, 3);
+			lastGotHeader = true;
+		} else if (Globals.pageHeaderBand != null && Globals.pageHeaderBand.isHidden() && special != 3 && Globals.getChildBand(Globals.pageHeaderBand) != null) {
 			YCorrection = (reqHeight + marginTop - Globals.pageHeaderBand.getY());
 			processBand(Globals.pageHeaderBand, 3);
 			lastGotHeader = true;
@@ -531,7 +544,7 @@ public class ReportRenderer {
 	}
 
 	private void processBand(Band b, int special) {
-		if (b == null || b.isHidden() || b.getBandTypeEnum() == BandType.CHILD || Band.isGroupBandType(b.getBandTypeEnum())) {
+		if (b == null || b.getBandTypeEnum() == BandType.CHILD || Band.isGroupBandType(b.getBandTypeEnum())) {
 			return;
 		}
 		DocumentBuilderFactory docFactory = DocumentBuilderFactory.newInstance();
@@ -640,9 +653,7 @@ public class ReportRenderer {
 		List<DBField> columns = owner.getColumns();
 		List<Band> available = new ArrayList<Band>();
 		for (Band groupBand : Globals.getOrderedGroupBands(owner, type)) {
-			if (!groupBand.isHidden()) {
-				available.add(groupBand);
-			}
+			available.add(groupBand);
 		}
 		List<List<Band>> byLevel = new ArrayList<List<Band>>();
 		for (DBField column : columns) {
@@ -705,8 +716,8 @@ public class ReportRenderer {
 			int renderedHeight = 0;
 			for (Band groupBand : bands) {
 				int groupYCorrection = baseYCorrection + owner.getY() + extraOffset + renderedHeight - groupBand.getY();
-				drawComponents(groupBand, doc, root, groupYCorrection);
-				renderedHeight += groupBand.getHeight();
+				drawBandWithChild(groupBand, doc, root, groupYCorrection);
+				renderedHeight += getChainHeight(groupBand);
 			}
 			return renderedHeight;
 		} finally {
@@ -718,7 +729,6 @@ public class ReportRenderer {
 	}
 
 	private boolean BandToSkip(Band b) {
-		if (b.isHidden()) return true;
 		BandType type = b.getBandTypeEnum();
 		if (type == BandType.CHILD || type == BandType.GROUPH || type == BandType.GROUPF) return true;
 		if (Globals.headerBand != null) {

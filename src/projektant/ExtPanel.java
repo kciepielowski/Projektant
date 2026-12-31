@@ -2,17 +2,28 @@ package projektant;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.swing.JLayeredPane;
 
 import projektant.component.helpers.ComponentsInterface;
+import projektant.types.SnapMeasurement;
 
 public class ExtPanel extends JLayeredPane {
 	private static final long serialVersionUID = 1L;
 	public Rectangle2D selectionRectangle;
+	/** X coordinates of vertical snap guide lines shown while dragging components. */
+	public final List<Integer> snapGuideXs = new ArrayList<Integer>();
+	/** Y coordinates of horizontal snap guide lines shown while dragging components. */
+	public final List<Integer> snapGuideYs = new ArrayList<Integer>();
+	/** Distance dimension lines shown while dragging/resizing components. */
+	public final List<SnapMeasurement> snapMeasurements = new ArrayList<SnapMeasurement>();
 	public boolean isZoomed = false;
 	public boolean isPreviewZoom = false;
 	public boolean isBackground = true;
@@ -82,6 +93,70 @@ public class ExtPanel extends JLayeredPane {
 		super.paintChildren(g);
 		if (drawPageGuides || drawMarginWarnings) {
 			paintPageGuidesAndWarnings(g);
+		}
+		if (!snapGuideXs.isEmpty() || !snapGuideYs.isEmpty() || !snapMeasurements.isEmpty()) {
+			paintSnapGuides(g);
+		}
+	}
+	/** Draws the snap guide lines over all children while a component is being dragged. */
+	private void paintSnapGuides(Graphics g) {
+		Graphics2D g2 = (Graphics2D) g.create();
+		try {
+			g2.setColor(new Color(255, 0, 255, 210));
+			int w = getWidth();
+			int h = getHeight();
+			for (Integer x : snapGuideXs) {
+				g2.drawLine(x, 0, x, h);
+			}
+			for (Integer y : snapGuideYs) {
+				g2.drawLine(0, y, w, y);
+			}
+			if (!snapMeasurements.isEmpty()) {
+				g2.setColor(new Color(200, 0, 200, 230));
+				int fontSize = Math.max(9, Math.min(24, (int) Math.round(11.0 / Math.max(0.1, Globals.zoomLevel))));
+				g2.setFont(new Font("SansSerif", Font.PLAIN, fontSize));
+				FontMetrics fm = g2.getFontMetrics();
+				for (SnapMeasurement m : snapMeasurements) {
+					boolean horizontalLine = m.y1 == m.y2;
+					g2.drawLine(m.x1, m.y1, m.x2, m.y2);
+					if (horizontalLine) {
+						g2.drawLine(m.x1, m.y1 - 4, m.x1, m.y1 + 4);
+						g2.drawLine(m.x2, m.y2 - 4, m.x2, m.y2 + 4);
+					} else {
+						g2.drawLine(m.x1 - 4, m.y1, m.x1 + 4, m.y1);
+						g2.drawLine(m.x2 - 4, m.y2, m.x2 + 4, m.y2);
+					}
+					int tw = fm.stringWidth(m.label);
+					int lx = (m.x1 + m.x2) / 2 - tw / 2;
+					int baseline = horizontalLine ? m.y1 - 4 : (m.y1 + m.y2) / 2 + fm.getAscent() / 2;
+					g2.setColor(new Color(255, 255, 255, 195));
+					g2.fillRect(lx - 2, baseline - fm.getAscent() - 1, tw + 4, fm.getHeight() + 2);
+					g2.setColor(new Color(160, 0, 160));
+					g2.drawString(m.label, lx, baseline);
+					g2.setColor(new Color(200, 0, 200, 230));
+				}
+			}
+		} finally {
+			g2.dispose();
+		}
+	}
+	/** Replaces the snap guide lines (null clears them, including distance measurements). */
+	public void setSnapGuides(List<Integer> xs, List<Integer> ys) {
+		snapGuideXs.clear();
+		if (xs != null) {
+			snapGuideXs.addAll(xs);
+		}
+		snapGuideYs.clear();
+		if (ys != null) {
+			snapGuideYs.addAll(ys);
+		}
+		snapMeasurements.clear();
+	}
+	/** Replaces the distance dimension lines (null clears them). */
+	public void setSnapMeasurements(List<SnapMeasurement> measurements) {
+		snapMeasurements.clear();
+		if (measurements != null) {
+			snapMeasurements.addAll(measurements);
 		}
 	}
 	/** Draws the page margin guides and warnings for components outside the usable page area. */

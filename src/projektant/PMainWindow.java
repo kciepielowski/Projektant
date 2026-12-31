@@ -21,6 +21,7 @@ import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
@@ -46,6 +47,7 @@ import projektant.enums.BandType;
 import projektant.enums.MouseMode;
 import projektant.listeners.KeyCheck;
 import projektant.listeners.MouseCheck;
+import projektant.services.AlignmentService;
 import projektant.services.AppProperties;
 import projektant.services.DataService;
 import projektant.services.FilesService;
@@ -340,6 +342,10 @@ public class PMainWindow extends JFrame {
 		Globals.page = new ExtPanel();
 		scrollPanel = new JScrollPane();
 		AppProperties.readProperties();
+		String snap = AppProperties.properties.getProperty("SNAP");
+		if (snap != null) {
+			Globals.snapEnabled = !"false".equalsIgnoreCase(snap.trim());
+		}
 		applyLocale();
 		createMenuBar();
 		installFormatHelpShortcut();
@@ -439,6 +445,11 @@ public class PMainWindow extends JFrame {
 			FilesService.SaveReportAs();
 		});
 		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("EXPORT_PDF"));
+		menuItem.addActionListener(e -> {
+			FilesService.ExportReportToPdf();
+		});
+		jMenu.add(menuItem);
 		jMenu.add(new JMenuItem("--"));
 		menuItem = new JMenuItem(Globals.trans.getString("EXIT"));
 		menuItem.addActionListener(e -> {
@@ -460,6 +471,24 @@ public class PMainWindow extends JFrame {
 			UndoService.redo();
 		});
 		jMenu.add(redoMenuItem);
+		JMenu alignMenu = new JMenu(Globals.trans.getString("ALIGN_COMPONENTS"));
+		AlignmentService.AlignMode[] alignModes = AlignmentService.AlignMode.values();
+		for (int i = 0; i < alignModes.length; i++) {
+			if (i == 3) {
+				alignMenu.addSeparator();
+			}
+			AlignmentService.AlignMode mode = alignModes[i];
+			JMenuItem alignItem = new JMenuItem(Globals.trans.getString(mode.getLabelKey()));
+			alignItem.addActionListener(e -> AlignmentService.runAlign(mode));
+			alignMenu.add(alignItem);
+		}
+		alignMenu.addSeparator();
+		for (AlignmentService.DistributeMode mode : AlignmentService.DistributeMode.values()) {
+			JMenuItem distributeItem = new JMenuItem(Globals.trans.getString(mode.getLabelKey()));
+			distributeItem.addActionListener(e -> AlignmentService.runDistribute(mode));
+			alignMenu.add(distributeItem);
+		}
+		jMenu.add(alignMenu);
 		menuBar.add(jMenu);
 		updateUndoRedoMenu();
 
@@ -613,10 +642,11 @@ public class PMainWindow extends JFrame {
 	private void createUpperMenu() {
 		if (upperMenu != null) {
 			((JLabel)upperMenu.getComponent(0)).setText(Globals.trans.getString("UNIT"));
+			((JCheckBox)upperMenu.getComponent(2)).setText(Globals.trans.getString("SNAP"));
 		} else {
 			upperMenu = new JLayeredPane();
 			upperMenu.setBounds(0, 0, getWidth(), 20);
-			upperMenu.setPreferredSize(new Dimension(getWidth(), 24));
+			upperMenu.setPreferredSize(new Dimension(getWidth(), 28));
 			upperMenu.setBorder(BorderFactory.createRaisedBevelBorder());
 			upperMenu.setLayout(new FlowLayout());
 			add(upperMenu, BorderLayout.NORTH);
@@ -655,6 +685,13 @@ public class PMainWindow extends JFrame {
 					}
 				}
 			});
+			JCheckBox snapCheckBox = new JCheckBox(Globals.trans.getString("SNAP"), Globals.snapEnabled);
+			snapCheckBox.addActionListener(_ -> {
+				Globals.snapEnabled = snapCheckBox.isSelected();
+				AppProperties.properties.setProperty("SNAP", Boolean.toString(Globals.snapEnabled));
+				AppProperties.saveProperties();
+			});
+			upperMenu.add(snapCheckBox);
 		}
 	}
 	private void createWindow() {

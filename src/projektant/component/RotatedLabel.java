@@ -17,6 +17,7 @@ import java.util.List;
 
 import javax.swing.JTextPane;
 import javax.swing.border.Border;
+import javax.swing.text.Document;
 import javax.swing.text.MutableAttributeSet;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
@@ -38,8 +39,10 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	private static List<Integer> freeNumber = new ArrayList<Integer>();
 	private static String contentTypeList[] = {"TEXT", "HTML", "RTF"};
 	private static ComponentFunction[] componentsFunctions = {
-			new ComponentFunction("TextContentType", String.class, "CONTENT_TYPE", 80, 20,200, 20, FieldType.COMBO, contentTypeList)
+			new ComponentFunction("TextContentType", String.class, "CONTENT_TYPE", 80, 20,200, 20, FieldType.COMBO, contentTypeList),
+			new ComponentFunction("LineSpacing", float.class, "LINE_SPACING", 80, 20,200, 20, FieldType.TEXT, null)
 	};
+	
 	public static List<Integer> getFreeNumber() {
 		return freeNumber;
 	}
@@ -58,6 +61,7 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	private String dateFormat = "";
 	private String numberFormat = "";
 	private boolean printVisible = true;
+	private float lineSpacing = 1;
 	public RotatedLabel(int rot, int sx,int sy,int w, int h) {
 		super();
 		rotation=rot;
@@ -128,6 +132,7 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 		copy.rotation = rotation;
 		copy.fieldName = fieldName;
 		copy.valigmnet = valigmnet;
+		copy.lineSpacing = lineSpacing;
 		copy.shape = shape;
 		copy.borderU = borderU;
 		copy.borderD = borderD;
@@ -214,6 +219,10 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	public ComponentBorder getLeftBorder() {
 		return borderL;
 	}
+	public float getLineSpacing() {
+		return lineSpacing;
+	}
+	
 	@Override
 	public String getName() {
 		return fieldName;
@@ -428,6 +437,12 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	public void setLeftBorder(ComponentBorder cb) {
 		borderL = cb;
 	}
+	public void setLineSpacing(float lineSpacing) {
+		this.lineSpacing = lineSpacing;
+		applyLineSpacing();
+		repaint();
+	}
+	
 	@Override
 	public void setLocation(int x, int y) {
 		int y2 = y;
@@ -527,6 +542,25 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 			super.setText(text);
 		}
 		textContent = text;
+		applyLineSpacing();
+	}
+	private void applyLineSpacing() {
+		try {
+			Document doc = getStyledDocument();
+			if (doc == null || !(doc instanceof StyledDocument)) {
+				return;
+			}
+			StyledDocument sdoc = (StyledDocument) doc;
+			if (sdoc.getLength() <= 0) {
+				return;
+			}
+			this.selectAll();
+			MutableAttributeSet style = new SimpleAttributeSet();
+			StyleConstants.setLineSpacing(style, (lineSpacing-1));
+			sdoc.setParagraphAttributes(0, sdoc.getLength(), style, false);
+		} catch (Exception e) {
+			// ignore
+		}
 	}
 	public void setTextContentType(String contentType) {
 		if(!Globals.trans.getString(this.contentType).equals(contentType)){

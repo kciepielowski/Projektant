@@ -25,7 +25,8 @@ import projektant.Globals;
 import projektant.PMainWindow;
 
 /**
- * Exports a saved .zrpt report to a PDF file in headless mode using OpenPDF.
+ * Exports a report to a PDF file using OpenPDF: a saved .zrpt report in
+ * headless mode, or the report currently loaded in the editor.
  * Shares report rendering (data substitution, band repeats, pagination) with
  * the preview window and command-line printing.
  */
@@ -88,10 +89,7 @@ public class ReportPdfService {
 			throw new IllegalArgumentException("PDF output path is empty");
 		}
 		File output = new File(pdfPath.trim());
-		File parent = output.getAbsoluteFile().getParentFile();
-		if (parent != null && !parent.exists() && !parent.mkdirs()) {
-			throw new IOException("Cannot create output directory: " + parent);
-		}
+		ensureParentDirectory(output);
 
 		Globals.content = new ExtPanel();
 		Globals.page = new ExtPanel();
@@ -103,35 +101,7 @@ public class ReportPdfService {
 
 		try {
 			ReportRenderer renderer = new ReportRenderer();
-			disableDoubleBuffering(renderer.getContent());
-
-			int pageWidth = renderer.getPageWidth();
-			int onePageHeight = renderer.getOnePageHeight();
-			int totalPages = renderer.getPageCount();
-			double scale = MM_TO_PT / PX_PER_MM;
-			float pdfWidth = (float) (pageWidth * scale);
-			float pdfHeight = (float) (onePageHeight * scale);
-
-			Document document = new Document(new Rectangle(pdfWidth, pdfHeight), 0, 0, 0, 0);
-			try (FileOutputStream out = new FileOutputStream(output)) {
-				PdfWriter writer = PdfWriter.getInstance(document, out);
-				document.open();
-				FontMapper fontMapper = new UnicodeFontMapper();
-				for (int pageIndex = 0; pageIndex < totalPages; pageIndex++) {
-					document.newPage();
-					PdfContentByte cb = writer.getDirectContent();
-					PdfGraphics2D g2 = new PdfGraphics2D(cb, pdfWidth, pdfHeight, fontMapper, false, false, 0f);
-					try {
-						g2.scale(scale, scale);
-						g2.clipRect(0, 0, pageWidth, onePageHeight);
-						g2.translate(0, -pageIndex * onePageHeight);
-						renderer.getContent().print(g2);
-					} finally {
-						g2.dispose();
-					}
-				}
-				document.close();
-			}
+			writePdf(renderer, output);
 		} finally {
 			if (Globals.connection != null) {
 				try {
@@ -141,6 +111,60 @@ public class ReportPdfService {
 				}
 				Globals.connection = null;
 			}
+		}
+	}
+
+	/**
+	 * Exports the report currently loaded in the editor to a PDF file.
+	 * Unlike {@link #exportPdf(String, String)} this renders the in-memory
+	 * {@link Globals} state (including unsaved changes), leaving the editor
+	 * content and the database connection untouched.
+	 */
+	public static void exportCurrentReportToPdf(File output) throws IOException, DocumentException {
+		if (output == null) {
+			throw new IllegalArgumentException("PDF output path is empty");
+		}
+		ensureParentDirectory(output);
+		ReportRenderer renderer = new ReportRenderer();
+		writePdf(renderer, output);
+	}
+
+	private static void ensureParentDirectory(File output) throws IOException {
+		File parent = output.getAbsoluteFile().getParentFile();
+		if (parent != null && !parent.exists() && !parent.mkdirs()) {
+			throw new IOException("Cannot create output directory: " + parent);
+		}
+	}
+
+	private static void writePdf(ReportRenderer renderer, File output) throws IOException, DocumentException {
+		disableDoubleBuffering(renderer.getContent());
+
+		int pageWidth = renderer.getPageWidth();
+		int onePageHeight = renderer.getOnePageHeight();
+		int totalPages = renderer.getPageCount();
+		double scale = MM_TO_PT / PX_PER_MM;
+		float pdfWidth = (float) (pageWidth * scale);
+		float pdfHeight = (float) (onePageHeight * scale);
+
+		Document document = new Document(new Rectangle(pdfWidth, pdfHeight), 0, 0, 0, 0);
+		try (FileOutputStream out = new FileOutputStream(output)) {
+			PdfWriter writer = PdfWriter.getInstance(document, out);
+			document.open();
+			FontMapper fontMapper = new UnicodeFontMapper();
+			for (int pageIndex = 0; pageIndex < totalPages; pageIndex++) {
+				document.newPage();
+				PdfContentByte cb = writer.getDirectContent();
+				PdfGraphics2D g2 = new PdfGraphics2D(cb, pdfWidth, pdfHeight, fontMapper, false, false, 0f);
+				try {
+					g2.scale(scale, scale);
+					g2.clipRect(0, 0, pageWidth, onePageHeight);
+					g2.translate(0, -pageIndex * onePageHeight);
+					renderer.getContent().print(g2);
+				} finally {
+					g2.dispose();
+				}
+			}
+			document.close();
 		}
 	}
 

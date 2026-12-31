@@ -1,6 +1,7 @@
 package projektant.services;
 
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.GraphicsEnvironment;
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -112,17 +113,25 @@ public class FilesService {
 	}
 
 	private static JFileChooser createReportFileChooser() {
+		return createFileChooser(".zrpt", "ZRPT file");
+	}
+
+	private static JFileChooser createPdfFileChooser() {
+		return createFileChooser(".pdf", Globals.trans.getString("PDF_FILE"));
+	}
+
+	private static JFileChooser createFileChooser(String extension, String description) {
 		JFileChooser fd = new JFileChooser();
 		LocalizeFileDialog(fd);
 		FileFilter ff = new FileFilter() {
 			@Override
 			public boolean accept(File f) {
-				return (f.isDirectory() || f.getName().toLowerCase().endsWith(".zrpt"));
+				return (f.isDirectory() || f.getName().toLowerCase().endsWith(extension));
 			}
 
 			@Override
 			public String getDescription() {
-				return "ZRPT file";
+				return description;
 			}
 		};
 		fd.addChoosableFileFilter(ff);
@@ -131,16 +140,36 @@ public class FilesService {
 	}
 
 	private static File normalizeReportFile(File file) {
+		return normalizeFileExtension(file, ".zrpt");
+	}
+
+	private static File normalizePdfFile(File file) {
+		return normalizeFileExtension(file, ".pdf");
+	}
+
+	private static File normalizeFileExtension(File file, String extension) {
 		if (file == null) {
 			return null;
 		}
 		File normalized = file.isAbsolute() ? file : file.getAbsoluteFile();
-		if (!normalized.getName().toLowerCase().endsWith(".zrpt")) {
+		if (!normalized.getName().toLowerCase().endsWith(extension)) {
 			File parent = normalized.getParentFile();
-			String fileName = normalized.getName() + ".zrpt";
+			String fileName = normalized.getName() + extension;
 			normalized = parent == null ? new File(fileName) : new File(parent, fileName);
 		}
 		return normalized;
+	}
+
+	private static boolean confirmReplace(File file) {
+		if (!file.exists()) {
+			return true;
+		}
+		String message = Globals.trans.getString("CONFIRM_REPLACE_MESSAGE")
+				+ System.lineSeparator() + file.getAbsolutePath();
+		int answer = JOptionPane.showConfirmDialog(Globals.mainWindow, message,
+				Globals.trans.getString("CONFIRM_REPLACE_TITLE"),
+				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+		return answer == JOptionPane.YES_OPTION;
 	}
 
 	private static void setCurrentReportFile(File file) {
@@ -236,18 +265,49 @@ public class FilesService {
 		if (file == null) {
 			return;
 		}
-		if (file.exists() && !file.equals(currentReportFile)) {
-			String message = Globals.trans.getString("CONFIRM_REPLACE_MESSAGE")
-					+ System.lineSeparator() + file.getAbsolutePath();
-			int answer = JOptionPane.showConfirmDialog(Globals.mainWindow, message,
-					Globals.trans.getString("CONFIRM_REPLACE_TITLE"),
-					JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-			if (answer != JOptionPane.YES_OPTION) {
-				return;
-			}
+		if (!file.equals(currentReportFile) && !confirmReplace(file)) {
+			return;
 		}
 		if (writeReportFile(file)) {
 			setCurrentReportFile(file);
+		}
+	}
+
+	public static void ExportReportToPdf() {
+		projektant.PropertiesPanel.commitPendingEdit();
+		JFileChooser fd = createPdfFileChooser();
+		fd.setDialogTitle(Globals.trans.getString("EXPORT_PDF"));
+		if (currentReportFile != null) {
+			String pdfName = currentReportFile.getName();
+			if (pdfName.toLowerCase().endsWith(".zrpt")) {
+				pdfName = pdfName.substring(0, pdfName.length() - ".zrpt".length()) + ".pdf";
+			} else {
+				pdfName = pdfName + ".pdf";
+			}
+			File parent = currentReportFile.getParentFile();
+			fd.setSelectedFile(parent == null ? new File(pdfName) : new File(parent, pdfName));
+		}
+		int returnVal = fd.showSaveDialog(Globals.mainWindow);
+		if (returnVal != JFileChooser.APPROVE_OPTION) {
+			return;
+		}
+		File file = normalizePdfFile(fd.getSelectedFile());
+		if (file == null || !confirmReplace(file)) {
+			return;
+		}
+		Cursor previousCursor = Globals.mainWindow.getCursor();
+		Globals.mainWindow.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+		try {
+			ReportPdfService.exportCurrentReportToPdf(file);
+			String message = Globals.trans.getString("PDF_EXPORT_SUCCESS_MESSAGE")
+					+ System.lineSeparator() + file.getAbsolutePath();
+			JOptionPane.showMessageDialog(Globals.mainWindow, message,
+					Globals.trans.getString("PDF_EXPORT_SUCCESS_TITLE"), JOptionPane.INFORMATION_MESSAGE);
+		} catch (Exception e) {
+			e.printStackTrace();
+			showExportError(e);
+		} finally {
+			Globals.mainWindow.setCursor(previousCursor);
 		}
 	}
 
@@ -320,5 +380,15 @@ public class FilesService {
 				+ System.lineSeparator() + e.getLocalizedMessage();
 		JOptionPane.showMessageDialog(Globals.mainWindow, message,
 				Globals.trans.getString("SAVE_ERROR_TITLE"), JOptionPane.ERROR_MESSAGE);
+	}
+
+	private static void showExportError(Exception e) {
+		if (GraphicsEnvironment.isHeadless()) {
+			return;
+		}
+		String message = Globals.trans.getString("PDF_EXPORT_ERROR_MESSAGE")
+				+ System.lineSeparator() + e.getLocalizedMessage();
+		JOptionPane.showMessageDialog(Globals.mainWindow, message,
+				Globals.trans.getString("PDF_EXPORT_ERROR_TITLE"), JOptionPane.ERROR_MESSAGE);
 	}
 }

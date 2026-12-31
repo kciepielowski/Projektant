@@ -84,6 +84,10 @@ public class Globals {
 	public static double zoomLevel = 1;
 	public static double previewZoomLevel = 1;
 	/**
+	 * Snapping of dragged components to other components, band/page edges and grid
+	 */
+	public static boolean snapEnabled = true;
+	/**
 	 * Resize/Move step
 	 */
 	public static int resizeMoveStep = 1;
@@ -598,9 +602,19 @@ public class Globals {
 		}
 		int newPageCount = Math.max(1, (int)Math.ceil((double)neededContentHeight/(double)contentHeight));
 		page.pageCount = newPageCount;
-		content.setSize(new Dimension(width, onePageHeight * page.pageCount));
 		page.setSize(new Dimension(width, onePageHeight * page.pageCount));
+		// Content is painted scaled by zoomLevel (see ExtPanel), so its size and
+		// preferred size must carry the zoom as the zoom handlers set them;
+		// otherwise the scroll bars keep the extent of the previous page/zoom.
+		Dimension contentSize = new Dimension((int) (width * zoomLevel),
+				(int) (onePageHeight * page.pageCount * zoomLevel));
+		content.setSize(contentSize);
+		content.setPreferredSize(contentSize);
 		updateBandGeometry();
+		if (PMainWindow.scrollPanel != null) {
+			PMainWindow.scrollPanel.revalidate();
+			PMainWindow.scrollPanel.repaint();
+		}
 	}
 	public static void setSelectionRectangle(Rectangle2D r) {
 		Globals.content.setSelectionRectangle(r);

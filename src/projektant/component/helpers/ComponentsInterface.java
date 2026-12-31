@@ -147,6 +147,10 @@ public abstract interface ComponentsInterface extends Cloneable {
 				try {
 					Method method = this.getClass().getMethod("get"+cf.name);
 					try {
+						if (parameterTypes[0] == float.class) {
+							sVal = Float.toString((float)method.invoke(this));
+							el.setAttribute("Value", sVal);
+						}else{
 						if (parameterTypes[0] == int.class) {
 							sVal = Integer.toString((int)method.invoke(this));
 							el.setAttribute("Value", sVal);
@@ -166,6 +170,7 @@ public abstract interface ComponentsInterface extends Cloneable {
 									el.setAttribute("Value", sVal);
 								}
 							}
+						}
 						}
 					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
 						e1.printStackTrace();
@@ -357,6 +362,10 @@ public abstract interface ComponentsInterface extends Cloneable {
 						try {
 							Method method = this.getClass().getMethod("set"+cf.name, parameterTypes);
 							try {
+								if (parameterTypes[0] == float.class){
+									 sVal = childNode.getAttributes().getNamedItem("Value").getNodeValue();
+									 method.invoke(this, Float.parseFloat(sVal));
+								}else {
 								if (parameterTypes[0] == int.class){
 									 sVal = childNode.getAttributes().getNamedItem("Value").getNodeValue();
 									 method.invoke(this, Integer.parseInt(sVal));
@@ -377,6 +386,7 @@ public abstract interface ComponentsInterface extends Cloneable {
 											method.invoke(this, sVal);
 										}
 									}
+								}
 								}
 							} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
 								e1.printStackTrace();
