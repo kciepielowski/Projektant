@@ -77,6 +77,15 @@ PASSWORD=
 - `UNIT` - `px`, `mm`, or `cm`.
 - `JDBC.URL` - JDBC connection string. For `jdbc:sqlite`, no username/password is required.
 
+## Driver connection strings:
+		 
+- org.sqlite.JDBC: jdbc:sqlite:filename.db
+- com.mysql.jdbc.Driver: jdbc:mysql://localhost:3306/myDBName
+- oracle.jdbc.driver.OracleDriver: jdbc:oracle:thin:@localhost:1521:xe
+- com.microsoft.sqlserver.jdbc.SQLServerDriver: jdbc:sqlserver://localhost:1433;databaseName=myDBName
+- org.postgresql.Driver: jdbc:postgresql://localhost:5432/myDBName
+- sun.jdbc.odbc.JdbcOdbcDrive: jdbc:odbc:Driver={Driver Name}; DBQ=name
+
 ## Notes
 
 - The app loads JDBC drivers dynamically from the `drivers/` folder. Add the driver jar for your database there.
