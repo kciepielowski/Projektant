@@ -70,14 +70,14 @@ public class KeyCheck implements KeyListener {
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
-						l.setY(l.getY() - Globals.resizeMoveStep);
+						l.setY(l.getY() - Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
 			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
-						l.setHeight(l.getHeight() - Globals.resizeMoveStep);
+						l.setHeight(Math.max(1, l.getHeight() - Globals.getResizeMoveStepPx()));
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
@@ -87,14 +87,14 @@ public class KeyCheck implements KeyListener {
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
-						l.setY(l.getY() + Globals.resizeMoveStep);
+						l.setY(l.getY() + Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
 			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
-						l.setHeight(l.getHeight() + Globals.resizeMoveStep);
+						l.setHeight(l.getHeight() + Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
@@ -104,14 +104,14 @@ public class KeyCheck implements KeyListener {
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
-						l.setX(l.getX() - Globals.resizeMoveStep);
+						l.setX(l.getX() - Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
 			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
-						l.setWidth(l.getWidth() - Globals.resizeMoveStep);
+						l.setWidth(Math.max(1, l.getWidth() - Globals.getResizeMoveStepPx()));
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
@@ -121,27 +121,17 @@ public class KeyCheck implements KeyListener {
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
-						l.setX(l.getX() + Globals.resizeMoveStep);
+						l.setX(l.getX() + Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
 			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
-						l.setWidth(l.getWidth() + Globals.resizeMoveStep);
+						l.setWidth(l.getWidth() + Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
-			}
-			break;
-		case KeyEvent.VK_C:
-			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
-				Globals.copySelection();
-			}
-			break;
-		case KeyEvent.VK_V:
-			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
-				Globals.pasteSelection();
 			}
 			break;
 		default:

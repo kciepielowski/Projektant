@@ -18,8 +18,10 @@ import java.util.Locale;
 import java.util.ResourceBundle;
 
 import javax.swing.AbstractAction;
+import javax.swing.ActionMap;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
+import javax.swing.InputMap;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -32,7 +34,9 @@ import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
 import javax.swing.JViewport;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.KeyStroke;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.ScrollPaneLayout;
@@ -66,6 +70,7 @@ public class PMainWindow extends JFrame {
 	// private JFrame windowFrame;
 	public static JScrollPane scrollPanel;
 	static MouseCheck mouseActionCheck;
+	private JSpinner resizeMoveStepSpinner;
 	private static JMenuBar menuBar;
 	private static JMenuItem undoMenuItem, redoMenuItem;
 	protected static JLayeredPane propertiesPanel;
@@ -136,6 +141,7 @@ public class PMainWindow extends JFrame {
 		Class[] parameterTypes = { int.class, int.class, int.class, int.class, int.class };
 		try {
 			Globals.componentPointer = (ComponentsInterface) c.getConstructor(parameterTypes).newInstance(rot, sx, sy, w, h);
+			Globals.applyDefaultFont(Globals.componentPointer);
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
@@ -346,9 +352,48 @@ public class PMainWindow extends JFrame {
 		if (snap != null) {
 			Globals.snapEnabled = !"false".equalsIgnoreCase(snap.trim());
 		}
+		String moveStep = AppProperties.properties.getProperty("MOVE_STEP");
+		if (moveStep != null) {
+			try {
+				double step = Double.parseDouble(moveStep.trim());
+				if (step > 0) {
+					Globals.resizeMoveStep = step;
+				}
+			} catch (NumberFormatException e) {
+				// keep the default step
+			}
+		} else {
+			// no saved step yet: keep the legacy 1px step, expressed in the current unit
+			Globals.resizeMoveStep = Globals.convertPxToUnitValue(1,
+					AppProperties.properties.getProperty("UNIT"));
+		}
+		String defaultFontName = AppProperties.properties.getProperty("DEFAULT_FONT_NAME");
+		if (defaultFontName != null && !defaultFontName.trim().isEmpty()) {
+			Globals.defaultFontName = defaultFontName.trim();
+		}
+		String defaultFontSize = AppProperties.properties.getProperty("DEFAULT_FONT_SIZE");
+		if (defaultFontSize != null) {
+			try {
+				float size = Float.parseFloat(defaultFontSize.trim());
+				if (size > 0) {
+					Globals.defaultFontSize = size;
+				}
+			} catch (NumberFormatException e) {
+				// keep the default font size
+			}
+		}
+		String defaultFontBold = AppProperties.properties.getProperty("DEFAULT_FONT_BOLD");
+		if (defaultFontBold != null) {
+			Globals.defaultFontBold = !"false".equalsIgnoreCase(defaultFontBold.trim());
+		}
+		String defaultFontItalic = AppProperties.properties.getProperty("DEFAULT_FONT_ITALIC");
+		if (defaultFontItalic != null) {
+			Globals.defaultFontItalic = !"false".equalsIgnoreCase(defaultFontItalic.trim());
+		}
 		applyLocale();
 		createMenuBar();
 		installFormatHelpShortcut();
+		installCopyPasteShortcuts();
 		setFocusable(true);
 		Globals.content.setFocusable(true);
 		Globals.content.isZoomed = true;
@@ -363,6 +408,28 @@ public class PMainWindow extends JFrame {
 			@Override
 			public void actionPerformed(ActionEvent e) {
 				new FormatHelpWindow();
+			}
+		});
+	}
+	private void installCopyPasteShortcuts() {
+		InputMap inputMap = getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+		ActionMap actionMap = getRootPane().getActionMap();
+		inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK), "copyComponents");
+		actionMap.put("copyComponents", new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				Globals.copySelection();
+			}
+		});
+		inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK), "pasteComponents");
+		actionMap.put("pasteComponents", new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				Globals.pasteSelection();
 			}
 		});
 	}
@@ -643,6 +710,16 @@ public class PMainWindow extends JFrame {
 		if (upperMenu != null) {
 			((JLabel)upperMenu.getComponent(0)).setText(Globals.trans.getString("UNIT"));
 			((JCheckBox)upperMenu.getComponent(2)).setText(Globals.trans.getString("SNAP"));
+			((JLabel)upperMenu.getComponent(3)).setText(Globals.trans.getString("MOVE_RESIZE_STEP"));
+			((JLabel)upperMenu.getComponent(3))
+					.setToolTipText(Globals.trans.getString("MOVE_RESIZE_STEP_TIP"));
+			((JSpinner)upperMenu.getComponent(4))
+					.setToolTipText(Globals.trans.getString("MOVE_RESIZE_STEP_TIP"));
+			((JLabel)upperMenu.getComponent(5)).setText(Globals.trans.getString("DEFAULT_FONT"));
+			((JLabel)upperMenu.getComponent(5))
+					.setToolTipText(Globals.trans.getString("DEFAULT_FONT_TIP"));
+			((JCheckBox)upperMenu.getComponent(8)).setText(Globals.trans.getString("BOLD"));
+			((JCheckBox)upperMenu.getComponent(9)).setText(Globals.trans.getString("ITALIC"));
 		} else {
 			upperMenu = new JLayeredPane();
 			upperMenu.setBounds(0, 0, getWidth(), 20);
@@ -672,7 +749,18 @@ public class PMainWindow extends JFrame {
 			jm.addActionListener(new ActionListener() {
 				@Override
 				public void actionPerformed(ActionEvent e) {
-					AppProperties.properties.setProperty("UNIT", (String)jm.getSelectedItem());
+					int stepPx = Globals.getResizeMoveStepPx();
+					String newUnit = (String)jm.getSelectedItem();
+					AppProperties.properties.setProperty("UNIT", newUnit);
+					// preserve the px equivalent of the step in the new unit
+					double step = Math.round(Globals.convertPxToUnitValue(stepPx, newUnit) * 1000) / 1000.0;
+					Globals.resizeMoveStep = step;
+					AppProperties.properties.setProperty("MOVE_STEP", Double.toString(step));
+					if (resizeMoveStepSpinner != null) {
+						double increment = Globals.convertPxToUnitValue(1, newUnit);
+						resizeMoveStepSpinner
+								.setModel(new SpinnerNumberModel(step, increment, null, increment));
+					}
 					AppProperties.saveProperties();
 					try {
 						PropertiesPanel.setPropertiesPanel();
@@ -692,6 +780,77 @@ public class PMainWindow extends JFrame {
 				AppProperties.saveProperties();
 			});
 			upperMenu.add(snapCheckBox);
+			JLabel stepLab = new JLabel(Globals.trans.getString("MOVE_RESIZE_STEP"));
+			stepLab.setToolTipText(Globals.trans.getString("MOVE_RESIZE_STEP_TIP"));
+			upperMenu.add(stepLab);
+			double increment = Globals.convertPxToUnitValue(1, AppProperties.properties.getProperty("UNIT"));
+			double step = Math.max(Math.round(Globals.resizeMoveStep * 1000) / 1000.0, increment);
+			Globals.resizeMoveStep = step;
+			resizeMoveStepSpinner = new JSpinner(new SpinnerNumberModel(step, increment, null, increment));
+			resizeMoveStepSpinner.setToolTipText(Globals.trans.getString("MOVE_RESIZE_STEP_TIP"));
+			resizeMoveStepSpinner.setSize(70, 20);
+			resizeMoveStepSpinner.setPreferredSize(resizeMoveStepSpinner.getSize());
+			((JSpinner.NumberEditor) resizeMoveStepSpinner.getEditor()).getFormat()
+					.setMaximumFractionDigits(3);
+			resizeMoveStepSpinner.addChangeListener(_ -> {
+				double value = Math.round(((Number) resizeMoveStepSpinner.getValue()).doubleValue() * 1000)
+						/ 1000.0;
+				Globals.resizeMoveStep = value;
+				AppProperties.properties.setProperty("MOVE_STEP", Double.toString(value));
+				AppProperties.saveProperties();
+			});
+			upperMenu.add(resizeMoveStepSpinner);
+			JLabel fontLab = new JLabel(Globals.trans.getString("DEFAULT_FONT"));
+			fontLab.setToolTipText(Globals.trans.getString("DEFAULT_FONT_TIP"));
+			upperMenu.add(fontLab);
+			JComboBox<String> fontCombo = new JComboBox<String>(
+					GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames());
+			fontCombo.setSelectedItem(Globals.defaultFontName);
+			if (fontCombo.getSelectedItem() == null) {
+				fontCombo.addItem(Globals.defaultFontName);
+				fontCombo.setSelectedItem(Globals.defaultFontName);
+			}
+			fontCombo.setToolTipText(Globals.trans.getString("DEFAULT_FONT_TIP"));
+			fontCombo.setSize(160, 20);
+			fontCombo.setPreferredSize(fontCombo.getSize());
+			fontCombo.addActionListener(_ -> {
+				if (fontCombo.getSelectedItem() != null) {
+					Globals.defaultFontName = (String) fontCombo.getSelectedItem();
+					AppProperties.properties.setProperty("DEFAULT_FONT_NAME", Globals.defaultFontName);
+					AppProperties.saveProperties();
+				}
+			});
+			upperMenu.add(fontCombo);
+			JSpinner fontSizeSpinner = new JSpinner(
+					new SpinnerNumberModel((double) Globals.defaultFontSize, 0.5, null, 0.5));
+			fontSizeSpinner.setToolTipText(Globals.trans.getString("DEFAULT_FONT_TIP"));
+			fontSizeSpinner.setSize(60, 20);
+			fontSizeSpinner.setPreferredSize(fontSizeSpinner.getSize());
+			fontSizeSpinner.addChangeListener(_ -> {
+				double value = ((Number) fontSizeSpinner.getValue()).doubleValue();
+				Globals.defaultFontSize = (float) value;
+				AppProperties.properties.setProperty("DEFAULT_FONT_SIZE", Double.toString(value));
+				AppProperties.saveProperties();
+			});
+			upperMenu.add(fontSizeSpinner);
+			JCheckBox defaultBoldCheckBox = new JCheckBox(Globals.trans.getString("BOLD"),
+					Globals.defaultFontBold);
+			defaultBoldCheckBox.addActionListener(_ -> {
+				Globals.defaultFontBold = defaultBoldCheckBox.isSelected();
+				AppProperties.properties.setProperty("DEFAULT_FONT_BOLD",
+						Boolean.toString(Globals.defaultFontBold));
+				AppProperties.saveProperties();
+			});
+			upperMenu.add(defaultBoldCheckBox);
+			JCheckBox defaultItalicCheckBox = new JCheckBox(Globals.trans.getString("ITALIC"),
+					Globals.defaultFontItalic);
+			defaultItalicCheckBox.addActionListener(_ -> {
+				Globals.defaultFontItalic = defaultItalicCheckBox.isSelected();
+				AppProperties.properties.setProperty("DEFAULT_FONT_ITALIC",
+						Boolean.toString(Globals.defaultFontItalic));
+				AppProperties.saveProperties();
+			});
+			upperMenu.add(defaultItalicCheckBox);
 		}
 	}
 	private void createWindow() {

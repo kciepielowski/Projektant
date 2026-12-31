@@ -105,6 +105,7 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 	@SuppressWarnings({ "unlikely-arg-type", "unused" })
 	private void displayPopupMenu(int x, int y) {
 		JPopupMenu popMenu = new JPopupMenu();
+		Point pasteLocation = new Point((int) (x / Globals.zoomLevel), (int) (y / Globals.zoomLevel));
 		if (Globals.activeComponent != null) {
 			popMenu.add(Globals.trans.getString("DELETE")).addActionListener(e -> {
 				UndoService.execute(() -> {
@@ -129,7 +130,7 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 				Globals.copySelection();
 			});
 			popMenu.add(Globals.trans.getString("PASTE")).addActionListener(e -> {
-				Globals.pasteSelection();
+				Globals.pasteSelection(pasteLocation);
 			});
 			if (Globals.activeComponent.gotText()) {
 				popMenu.add(Globals.trans.getString("TEXT_EDITOR")).addActionListener(e -> {
@@ -175,7 +176,7 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 				Globals.content.setPreferredSize(Globals.content.getSize());
 			});
 			popMenu.add(Globals.trans.getString("PASTE")).addActionListener(e -> {
-				Globals.pasteSelection();
+				Globals.pasteSelection(pasteLocation);
 			});
 			popMenu.add(Globals.trans.getString("ADD_BAND")).addActionListener(e -> {
 				UndoService.execute(() -> PMainWindow.addBand(100));

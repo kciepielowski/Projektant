@@ -3,6 +3,7 @@ package projektant;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Point;
 import java.awt.Toolkit;
 import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.DataFlavor;
@@ -88,9 +89,16 @@ public class Globals {
 	 */
 	public static boolean snapEnabled = true;
 	/**
-	 * Resize/Move step
+	 * Resize/Move step (Ctrl+arrows move, Shift+arrows resize), in the current display unit (UNIT)
 	 */
-	public static int resizeMoveStep = 1;
+	public static double resizeMoveStep = 1;
+	/**
+	 * Font applied to newly added components (labels, barcodes)
+	 */
+	public static String defaultFontName = "Arial";
+	public static float defaultFontSize = 12;
+	public static boolean defaultFontBold = false;
+	public static boolean defaultFontItalic = false;
 	/**
 	 * Main window pointer
 	 */
@@ -489,6 +497,27 @@ public class Globals {
 	public static int getContentHeightPx() {
 		return Math.max(1, getOnePageHeightPx() - marginTop - marginBottom);
 	}
+	/** Converts a px amount to a value in the given display unit. */
+	public static double convertPxToUnitValue(int px, String unit) {
+		return "mm".equals(unit) ? px / 5.0 : "cm".equals(unit) ? px / 50.0 : px;
+	}
+	/** Applies the default font settings to a newly added component (no-op if it has no font). */
+	public static void applyDefaultFont(ComponentsInterface component) {
+		if (component == null || !component.gotFont()) {
+			return;
+		}
+		component.setFontName(defaultFontName);
+		component.setFontBold(defaultFontBold);
+		component.setFontItalic(defaultFontItalic);
+		// size last: the bold/italic setters rebuild the font with its int size, which would lose the fraction
+		component.setFontSize(defaultFontSize);
+	}
+	/** Current resize/move step converted from the display unit to px (at least 1px). */
+	public static int getResizeMoveStepPx() {
+		String unit = AppProperties.properties.getProperty("UNIT");
+		double pxPerUnit = "mm".equals(unit) ? 5 : "cm".equals(unit) ? 50 : 1;
+		return Math.max(1, (int) Math.round(resizeMoveStep * pxPerUnit));
+	}
 	/** Aligns every band to the usable area horizontally, preserving its Y and height. */
 	public static void updateBandGeometry() {
 		int left = getContentLeftPx();
@@ -538,6 +567,7 @@ public class Globals {
 				if (select) {
 					selectionList.add(componentPointer);
 					activeComponent = componentPointer;
+					componentPointer.setBorder(borderSelected);
 				}
 			} catch (NumberFormatException e) {
 				e.printStackTrace();
@@ -557,7 +587,18 @@ public class Globals {
 		Globals.content.repaint();
 	}
 	public static void pasteSelection() {
+		pasteSelection(null);
+	}
+	/**
+	 * Pastes copied components from the clipboard. When {@code target} is not null (in
+	 * internal component coordinates), the pasted group is centered on that point,
+	 * preserving the relative offsets between components.
+	 */
+	public static void pasteSelection(Point target) {
 		UndoService.execute(() -> {
+			for (ComponentsInterface selected : selectionList) {
+				selected.setBorder(borderDefault);
+			}
 			selectionList.clear();
 			Clipboard systemClipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
 			DataFlavor dataFlavor = DataFlavor.stringFlavor;
@@ -567,6 +608,27 @@ public class Globals {
 					Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
 							.parse(new InputSource(new StringReader(text)));
 					parseDocToComponents(doc, false, true);
+					if (target != null && !selectionList.isEmpty()) {
+						int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE;
+						int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
+						for (ComponentsInterface c : selectionList) {
+							minX = Math.min(minX, c.getX());
+							minY = Math.min(minY, c.getY());
+							maxX = Math.max(maxX, c.getX() + c.getWidth());
+							maxY = Math.max(maxY, c.getY() + c.getHeight());
+						}
+						int dx = target.x - (minX + maxX) / 2;
+						int dy = target.y - (minY + maxY) / 2;
+						if (minX + dx < 0) {
+							dx = -minX;
+						}
+						if (minY + dy < 0) {
+							dy = -minY;
+						}
+						for (ComponentsInterface c : selectionList) {
+							c.setLocation(c.getX() + dx, c.getY() + dy);
+						}
+					}
 				} catch (UnsupportedFlavorException | IOException | SAXException | ParserConfigurationException e) {
 					//e.printStackTrace();
 				}
