@@ -37,10 +37,29 @@ import projektant.types.DBField;
  * Invalid patterns and unparsable values fall back to the raw column value.
  * Numbers use the report decimal separator ({@code Globals.decimalSeparator},
  * ',' or '.'), not the UI language; dates still follow the UI language.
+ * <p>
+ * Built-in placeholders that need no column: {@code :DATE}, {@code :TIME} and
+ * {@code :NOW} (current date / time / date-time, captured once per render),
+ * {@code :PAGE} (current page) and {@code :PAGES} (total pages; only known
+ * after rendering, so {@link ReportRenderer} resolves them in a second pass
+ * via {@link #applyPagePlaceholders}). Long forms {@code :CURRENT_DATE},
+ * {@code :CURRENT_TIME}, {@code :CURRENT_DATETIME}, {@code :PAGE_NUMBER} and
+ * {@code :TOTAL_PAGES} always mean the built-in value; for the short forms a
+ * column/parameter of the same name (when present) takes precedence, which
+ * keeps existing reports using e.g. a {@code DATE} column working. Without an
+ * inline {@code {...}} pattern, built-in date/time placeholders use the
+ * component date format (falling back to {@code dd.MM.yyyy}, {@code HH:mm:ss}
+ * or {@code dd.MM.yyyy HH:mm:ss}) and page placeholders use the component
+ * number format.
  */
 public final class FieldFormatter {
 	private enum ValueKind {
 		DATE, NUMBER, OTHER
+	}
+
+	/** Built-in placeholders resolved without a database column/parameter. */
+	private enum SpecialKind {
+		DATE, TIME, NOW, PAGE, PAGES
 	}
 
 	private static final DateTimeFormatter LOCAL_DATE_TIME_SQL = new DateTimeFormatterBuilder()
@@ -84,9 +103,44 @@ public final class FieldFormatter {
 	 * Replaces placeholders in {@code text} using the given fields (usually
 	 * FieldList followed by Parameters). Matching is case-insensitive and the
 	 * whole placeholder name must match (so :ID does not match :ID2).
+	 * Built-in {@code :DATE}/{@code :TIME}/{@code :NOW} placeholders without a
+	 * matching field are resolved against the current moment; page
+	 * placeholders ({@code :PAGE}/{@code :PAGES}) are left unchanged because
+	 * the page numbers are only known after rendering (see
+	 * {@link #applyPagePlaceholders}).
 	 */
 	public static String applyPlaceholders(String text, List<DBField> fields,
 			String defaultDateFormat, String defaultNumberFormat) {
+		return applyPlaceholdersInternal(text, fields, defaultDateFormat, defaultNumberFormat,
+				LocalDateTime.now(), false, false, 1, 1);
+	}
+
+	/**
+	 * As {@link #applyPlaceholders(String, List, String, String)} but resolves
+	 * built-in date/time placeholders against {@code renderTime}, so every
+	 * component of one rendered report shows the same moment.
+	 */
+	public static String applyPlaceholders(String text, List<DBField> fields,
+			String defaultDateFormat, String defaultNumberFormat, LocalDateTime renderTime) {
+		return applyPlaceholdersInternal(text, fields, defaultDateFormat, defaultNumberFormat,
+				renderTime == null ? LocalDateTime.now() : renderTime, false, false, 1, 1);
+	}
+
+	/**
+	 * Second-pass substitution of page placeholders in already rendered text:
+	 * {@code :PAGE} becomes {@code currentPage} and {@code :PAGES} becomes
+	 * {@code totalPages} (plus their long/alias forms). Anything else,
+	 * including column placeholders, is left unchanged.
+	 */
+	public static String applyPagePlaceholders(String text, int currentPage, int totalPages,
+			String defaultNumberFormat) {
+		return applyPlaceholdersInternal(text, null, "", defaultNumberFormat,
+				null, true, true, currentPage, totalPages);
+	}
+
+	private static String applyPlaceholdersInternal(String text, List<DBField> fields,
+			String defaultDateFormat, String defaultNumberFormat, LocalDateTime renderTime,
+			boolean resolvePages, boolean pagesOnly, int currentPage, int totalPages) {
 		if (text == null || text.isEmpty()) {
 			return text;
 		}
@@ -115,19 +169,45 @@ public final class FieldFormatter {
 					hasSpec = true;
 				}
 				int end = hasSpec ? specEnd + 1 : j;
-				DBField field = findField(fields, name);
-				if (field == null) {
-					out.append(text, i, end);
-					i = end;
-					continue;
-				}
-				String value;
-				if (hasSpec) {
-					value = applyInlineFormat(field, text.substring(j + 1, specEnd));
+				String spec = hasSpec ? text.substring(j + 1, specEnd) : null;
+				SpecialKind special = specialKind(name);
+				boolean forced = special != null && isForcedSpecial(name);
+				DBField field = pagesOnly ? null : findField(fields, name);
+				String value = null;
+				boolean leaveUnchanged = false;
+				if (special == SpecialKind.PAGE || special == SpecialKind.PAGES) {
+					if (pagesOnly || (resolvePages && (forced || field == null))) {
+						value = formatPageNumber(special == SpecialKind.PAGE ? currentPage : totalPages,
+								spec, hasSpec, numberDefault);
+					} else if (field != null && !forced) {
+						// A same-named column/parameter wins over the short built-in form.
+						value = hasSpec ? applyInlineFormat(field, spec)
+								: applyDefaultFormat(field, dateDefault, numberDefault);
+					} else {
+						// First render pass: keep page placeholders for the
+						// post-render pass, when page numbers are known.
+						leaveUnchanged = true;
+					}
+				} else if (special != null) {
+					if (pagesOnly) {
+						leaveUnchanged = true;
+					} else if (forced || field == null) {
+						value = formatSpecialDateTime(renderTime, special, spec, hasSpec, dateDefault);
+					} else {
+						value = hasSpec ? applyInlineFormat(field, spec)
+								: applyDefaultFormat(field, dateDefault, numberDefault);
+					}
+				} else if (pagesOnly || field == null) {
+					leaveUnchanged = true;
 				} else {
-					value = applyDefaultFormat(field, dateDefault, numberDefault);
+					value = hasSpec ? applyInlineFormat(field, spec)
+							: applyDefaultFormat(field, dateDefault, numberDefault);
 				}
-				out.append(value == null ? "" : value);
+				if (leaveUnchanged) {
+					out.append(text, i, end);
+				} else {
+					out.append(value == null ? "" : value);
+				}
 				i = end;
 				continue;
 			}
@@ -135,6 +215,185 @@ public final class FieldFormatter {
 			i++;
 		}
 		return out.toString();
+	}
+
+	/** Built-in kind for a placeholder name, or null for a plain column/parameter name. */
+	private static SpecialKind specialKind(String name) {
+		switch (name.toUpperCase(Locale.ROOT).replace("_", "")) {
+		case "DATE":
+		case "CURRENTDATE":
+		case "TODAY":
+			return SpecialKind.DATE;
+		case "TIME":
+		case "CURRENTTIME":
+			return SpecialKind.TIME;
+		case "NOW":
+		case "DATETIME":
+		case "CURRENTDATETIME":
+			return SpecialKind.NOW;
+		case "PAGE":
+		case "PAGENUMBER":
+		case "CURRENTPAGE":
+		case "PAGENO":
+			return SpecialKind.PAGE;
+		case "PAGES":
+		case "TOTALPAGES":
+		case "PAGECOUNT":
+		case "TOTALPAGECOUNT":
+		case "TOTALPAGE":
+		case "PAGETOTAL":
+			return SpecialKind.PAGES;
+		default:
+			return null;
+		}
+	}
+
+	/**
+	 * Long/alias forms that always mean the built-in value, even when a column
+	 * or parameter of the same name exists. Short forms (:DATE, :TIME, :PAGE,
+	 * :PAGES) only fall back to the built-in value when no field matches.
+	 */
+	private static boolean isForcedSpecial(String name) {
+		switch (name.toUpperCase(Locale.ROOT).replace("_", "")) {
+		case "CURRENTDATE":
+		case "CURRENTTIME":
+		case "NOW":
+		case "DATETIME":
+		case "CURRENTDATETIME":
+		case "PAGENUMBER":
+		case "CURRENTPAGE":
+		case "TOTALPAGES":
+		case "PAGECOUNT":
+		case "TOTALPAGECOUNT":
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	private static String formatSpecialDateTime(LocalDateTime renderTime, SpecialKind kind,
+			String spec, boolean hasSpec, String dateDefault) {
+		String pattern = null;
+		if (hasSpec && spec != null && !spec.isEmpty()) {
+			if (startsWithIgnoreCase(spec, "date:")) {
+				pattern = spec.substring(5);
+				if (pattern.isEmpty()) {
+					pattern = null;
+				}
+			} else if (!startsWithIgnoreCase(spec, "number:")) {
+				pattern = spec;
+			}
+		}
+		if (pattern != null) {
+			String formatted = tryFormatDateTime(renderTime, pattern);
+			if (formatted != null) {
+				return formatted;
+			}
+		}
+		if (dateDefault != null && !dateDefault.isEmpty() && defaultApplies(kind, dateDefault)) {
+			String formatted = tryFormatDateTime(renderTime, dateDefault);
+			if (formatted != null) {
+				return formatted;
+			}
+		}
+		String fallback = tryFormatDateTime(renderTime, defaultDateTimePattern(kind));
+		return fallback == null ? String.valueOf(renderTime) : fallback;
+	}
+
+	/**
+	 * A component date format meant for dates (no time fields) should not turn
+	 * :TIME into a date (and vice versa); :NOW accepts any date/time pattern.
+	 */
+	private static boolean defaultApplies(SpecialKind kind, String pattern) {
+		if (kind == SpecialKind.TIME) {
+			return patternHasLetter(pattern, "HhkmsSa");
+		}
+		if (kind == SpecialKind.DATE) {
+			return patternHasLetter(pattern, "yYuMLdDEec");
+		}
+		return true;
+	}
+
+	private static boolean patternHasLetter(String pattern, String letters) {
+		boolean quoted = false;
+		for (int i = 0; i < pattern.length(); i++) {
+			char c = pattern.charAt(i);
+			if (c == '\'') {
+				if (quoted && i + 1 < pattern.length() && pattern.charAt(i + 1) == '\'') {
+					i++;
+					continue;
+				}
+				quoted = !quoted;
+			} else if (!quoted && letters.indexOf(c) >= 0) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String defaultDateTimePattern(SpecialKind kind) {
+		switch (kind) {
+		case DATE:
+			return "dd.MM.yyyy";
+		case TIME:
+			return "HH:mm:ss";
+		default:
+			return "dd.MM.yyyy HH:mm:ss";
+		}
+	}
+
+	private static String tryFormatDateTime(LocalDateTime renderTime, String pattern) {
+		if (renderTime == null || pattern == null || pattern.isEmpty()) {
+			return null;
+		}
+		try {
+			return dateFormatter(pattern, dateLocale()).format(renderTime);
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	private static String formatPageNumber(int value, String spec, boolean hasSpec, String numberDefault) {
+		String pattern = null;
+		boolean mismatched = false;
+		if (hasSpec && spec != null && !spec.isEmpty()) {
+			if (startsWithIgnoreCase(spec, "number:")) {
+				pattern = spec.substring(7);
+				if (pattern.isEmpty()) {
+					pattern = null;
+				}
+			} else if (startsWithIgnoreCase(spec, "date:")) {
+				mismatched = true;
+			} else {
+				pattern = spec;
+			}
+		}
+		if (mismatched) {
+			return Integer.toString(value);
+		}
+		if (pattern != null) {
+			String formatted = tryFormatPageNumber(value, pattern);
+			if (formatted != null) {
+				return formatted;
+			}
+		}
+		if (numberDefault != null && !numberDefault.isEmpty()) {
+			String formatted = tryFormatPageNumber(value, numberDefault);
+			if (formatted != null) {
+				return formatted;
+			}
+		}
+		return Integer.toString(value);
+	}
+
+	private static String tryFormatPageNumber(int value, String pattern) {
+		try {
+			DecimalFormat format = new DecimalFormat(canonicalizeNumberPattern(pattern),
+					numberFormatSymbols());
+			return format.format(BigDecimal.valueOf(value));
+		} catch (RuntimeException e) {
+			return null;
+		}
 	}
 
 	public static boolean isValidDateFormat(String pattern) {

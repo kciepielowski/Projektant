@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -23,6 +24,7 @@ import org.w3c.dom.NodeList;
 import projektant.Band;
 import projektant.ExtPanel;
 import projektant.Globals;
+import projektant.component.RotatedLabel;
 import projektant.component.helpers.ComponentsInterface;
 import projektant.enums.BandType;
 import projektant.types.DBField;
@@ -39,6 +41,8 @@ public class ReportRenderer {
 	private final int marginTop;
 	private final int marginBottom;
 	private ComponentsInterface componentPointer;
+	/** One moment for the whole render, so :DATE/:TIME/:NOW agree on every page. */
+	private final LocalDateTime renderTime;
 	private int YCorrection;
 	private int lastHeight;
 	private int reqHeight;
@@ -49,6 +53,7 @@ public class ReportRenderer {
 	private boolean lastGotHeader;
 
 	public ReportRenderer() {
+		renderTime = LocalDateTime.now();
 		content = new ExtPanel();
 		content.setOpaque(false);
 		page = new ExtPanel();
@@ -108,6 +113,8 @@ public class ReportRenderer {
 				page.setBounds(0, 0, pageWidth, newHeight);
 				page.setPreferredSize(new Dimension(pageWidth, newHeight));
 			}
+			// Page/total placeholders can only be resolved now, once pagination is final.
+			resolvePagePlaceholders();
 			content.setSize(new Dimension(pageWidth, page.getHeight()));
 			content.setPreferredSize(content.getSize());
 			content.repaint(2000);
@@ -138,6 +145,36 @@ public class ReportRenderer {
 
 	public int getPageHeight() {
 		return page.getHeight();
+	}
+
+	/**
+	 * Resolves :PAGE/:PAGES placeholders left by the first pass in every placed
+	 * component. The current page follows from the component's final Y
+	 * position (each page is exactly onePageHeight tall in content
+	 * coordinates), which also covers page headers/footers and components
+	 * shifted by a page break after they were built.
+	 */
+	private void resolvePagePlaceholders() {
+		if (onePageHeight <= 0) {
+			return;
+		}
+		int totalPages = Math.max(1, Math.max(pageCount, page.pageCount));
+		for (java.awt.Component comp : content.getComponents()) {
+			if (!(comp instanceof ComponentsInterface c) || !c.gotText()) {
+				continue;
+			}
+			String text = c.getText();
+			if (text == null || text.indexOf(':') < 0) {
+				continue;
+			}
+			int currentPage = comp.getY() / onePageHeight + 1;
+			currentPage = Math.max(1, Math.min(totalPages, currentPage));
+			String resolved = FieldFormatter.applyPagePlaceholders(text, currentPage, totalPages,
+					c.getNumberFormat());
+			if (!resolved.equals(text)) {
+				c.setText(resolved);
+			}
+		}
 	}
 
 	/** A literal extracted from a parameter value, to be bound through a JDBC '?' placeholder. */
@@ -448,36 +485,78 @@ public class ReportRenderer {
 		return height;
 	}
 
-	/**
-	 * Draws the band and, right below it, the whole chain of child bands using
-	 * the same DataService.FieldList (child bands never run their own query).
-	 */
-	private void drawBandWithChild(Band b, Document doc, Element root, int yCorrection) {
-		drawBandWithChild(b, doc, root, yCorrection, new HashSet<Band>());
+	/** Cloned components of a rendered band (including its child-band chain), not yet placed on the page. */
+	private static class RenderedBand {
+		/** Actual rendered height: design height(s) plus any auto-expansion. */
+		int height;
+		/** Total auto-expansion along the chain (sum of per-band deltas). */
+		int extraHeight;
+		final List<ComponentsInterface> components = new ArrayList<ComponentsInterface>();
 	}
 
-	private void drawBandWithChild(Band b, Document doc, Element root, int yCorrection, Set<Band> visited) {
+	/**
+	 * Builds (but does not place) the band and, right below it, the whole chain
+	 * of child bands using the same DataService.FieldList (child bands never
+	 * run their own query). Returns the actual rendered height so callers can
+	 * advance YCorrection by the expanded height instead of the design height.
+	 */
+	private RenderedBand drawBandWithChild(Band b, Document doc, Element root, int yCorrection) {
+		return drawBandWithChild(b, doc, root, yCorrection, new HashSet<Band>());
+	}
+
+	private RenderedBand drawBandWithChild(Band b, Document doc, Element root, int yCorrection, Set<Band> visited) {
+		RenderedBand result = new RenderedBand();
 		if (b == null || !visited.add(b)) {
-			return;
+			return result;
 		}
-		// Always execute band code so it can toggle hidden; rendering is skipped inside when hidden.
-		drawComponents(b, doc, root, yCorrection);
+		// Always execute band code so it can toggle hidden; rendering is skipped when hidden.
+		CodeInterpreterService.execute(b.getCode());
 		// Hidden band is skipped, but its child bands still print in its place.
 		int bandHeight = b.isHidden() ? 0 : b.getHeight();
+		int extra = 0;
+		if (!b.isHidden()) {
+			RenderedBand built = buildComponents(b, doc, root, yCorrection);
+			result.components.addAll(built.components);
+			extra = built.extraHeight;
+		}
+		int childHeight = 0;
+		int childExtra = 0;
 		Band child = Globals.getChildBand(b);
 		if (child != null) {
-			int childYCorrection = yCorrection + b.getY() + bandHeight - child.getY();
-			drawBandWithChild(child, doc, root, childYCorrection, visited);
+			int childYCorrection = yCorrection + b.getY() + bandHeight + extra - child.getY();
+			RenderedBand childRendered = drawBandWithChild(child, doc, root, childYCorrection, visited);
+			result.components.addAll(childRendered.components);
+			childHeight = childRendered.height;
+			childExtra = childRendered.extraHeight;
+		}
+		result.height = bandHeight + extra + childHeight;
+		result.extraHeight = extra + childExtra;
+		return result;
+	}
+
+	/** Adds built clones to the page, optionally shifting them vertically (page break / footer anchoring). */
+	private void placeComponents(List<ComponentsInterface> components, int deltaY) {
+		for (ComponentsInterface c : components) {
+			java.awt.Component comp = (java.awt.Component) c;
+			if (deltaY != 0) {
+				// setBounds bypasses RotatedLabel.setLocation (which reassigns the design band).
+				comp.setBounds(comp.getX(), comp.getY() + deltaY, comp.getWidth(), comp.getHeight());
+			}
+			content.add(comp);
+			content.setComponentZOrder(comp, 0);
+			c.setBorder(null);
 		}
 	}
 
-	private void drawComponents(Band b, Document doc, Element root, int YCorrection) {
+	/**
+	 * Clones the band's visible components, substitutes field/parameter values
+	 * and expands auto-expanding RotatedLabels whose substituted text does not
+	 * fit. Band code must already have been executed by the caller.
+	 */
+	private RenderedBand buildComponents(Band b, Document doc, Element root, int YCorrection) {
+		RenderedBand result = new RenderedBand();
 		while (root.hasChildNodes()) {
 			root.removeChild(root.getFirstChild());
-		}
-		CodeInterpreterService.execute(b.getCode());
-		if (b.isHidden()) {
-			return;
 		}
 		for(ComponentsInterface c : b.componentsList){
 			if (c.getVisible()) {
@@ -507,16 +586,44 @@ public class ReportRenderer {
 					List<DBField> replacements = new ArrayList<DBField>(DataService.FieldList);
 					replacements.addAll(DataService.Parameters);
 					text = FieldFormatter.applyPlaceholders(text, replacements,
-							componentPointer.getDateFormat(), componentPointer.getNumberFormat());
+							componentPointer.getDateFormat(), componentPointer.getNumberFormat(), renderTime);
 					componentPointer.setText(text);
 				}
-				content.add((java.awt.Component) componentPointer);
-				content.setComponentZOrder((java.awt.Component) componentPointer, 0);
-				componentPointer.setBorder(null);
+				if (componentPointer instanceof RotatedLabel label && label.getAutoExpandHeight()) {
+					int designHeight = Integer.parseInt(height);
+					int delta = Math.max(0, label.getRequiredTextHeight() - designHeight);
+					if (delta > 0) {
+						label.setHeight(designHeight + delta);
+						result.extraHeight = Math.max(result.extraHeight, delta);
+					}
+				}
+				result.components.add(componentPointer);
 			} catch (NumberFormatException e) {
 				e.printStackTrace();
 			}
 		}
+		return result;
+	}
+
+	/**
+	 * Vertical shift to apply to a just-built band before placing it:
+	 * footers stay anchored to the page bottom, and a band whose expansion
+	 * pushes it past the page bottom is moved to the next page.
+	 */
+	private int placementShift(Band b, int special, RenderedBand rendered) {
+		if (rendered.extraHeight <= 0) {
+			return 0;
+		}
+		if (special == 2) {
+			return -rendered.extraHeight;
+		}
+		if (special != 3
+				&& (reqHeight - marginBottom) < (b.getY() + YCorrection + rendered.height + pageFooterSize + footerSize)) {
+			int oldYCorrection = YCorrection;
+			handlePageBreak(b, special);
+			return YCorrection - oldYCorrection;
+		}
+		return 0;
 	}
 
 	private void handlePageBreak(Band b, int special) {
@@ -602,9 +709,11 @@ public class ReportRenderer {
 						if (startLevel >= 0) {
 							YCorrection += renderGroupBands(openingHeaders, b, doc, root, YCorrection, 0, null);
 						}
-						drawBandWithChild(b, doc, root, YCorrection);
+						RenderedBand rendered = drawBandWithChild(b, doc, root, YCorrection);
+						int shiftY = placementShift(b, special, rendered);
+						placeComponents(rendered.components, shiftY);
 						nextResult = true;
-						lastHeight = totalHeight;
+						lastHeight = rendered.height;
 						previousGroupValues = currentGroupValues;
 						previousRowFields = copyFields(DataService.FieldList);
 					}
@@ -620,9 +729,15 @@ public class ReportRenderer {
 					if ((reqHeight - marginBottom) < (b.getY() + YCorrection + totalHeight + pageFooterSize + footerSize) && special != 2 && special != 3) {
 						handlePageBreak(b, special);
 					}
-					drawBandWithChild(b, doc, root, YCorrection);
+					RenderedBand rendered = drawBandWithChild(b, doc, root, YCorrection);
+					int shiftY = placementShift(b, special, rendered);
+					placeComponents(rendered.components, shiftY);
 					if (special != 2) {
-						lastHeight = totalHeight;
+						lastHeight = rendered.height;
+					}
+					if (special == 1 || special == 3) {
+						// HEADER/PAGEH sit above the following bands; push them down by the expansion.
+						YCorrection += rendered.extraHeight;
 					}
 				}
 			}
@@ -716,8 +831,9 @@ public class ReportRenderer {
 			int renderedHeight = 0;
 			for (Band groupBand : bands) {
 				int groupYCorrection = baseYCorrection + owner.getY() + extraOffset + renderedHeight - groupBand.getY();
-				drawBandWithChild(groupBand, doc, root, groupYCorrection);
-				renderedHeight += getChainHeight(groupBand);
+				RenderedBand rendered = drawBandWithChild(groupBand, doc, root, groupYCorrection);
+				placeComponents(rendered.components, 0);
+				renderedHeight += rendered.height;
 			}
 			return renderedHeight;
 		} finally {

@@ -40,7 +40,8 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	private static String contentTypeList[] = {"TEXT", "HTML", "RTF"};
 	private static ComponentFunction[] componentsFunctions = {
 			new ComponentFunction("TextContentType", String.class, "CONTENT_TYPE", 80, 20,200, 20, FieldType.COMBO, contentTypeList),
-			new ComponentFunction("LineSpacing", float.class, "LINE_SPACING", 80, 20,200, 20, FieldType.TEXT, null)
+			new ComponentFunction("LineSpacing", float.class, "LINE_SPACING", 80, 20,200, 20, FieldType.TEXT, null),
+			new ComponentFunction("AutoExpandHeight", boolean.class, "AUTO_EXPAND_HEIGHT", 200, 20,20, 20, FieldType.CHECKBOX, null)
 	};
 	
 	public static List<Integer> getFreeNumber() {
@@ -62,6 +63,7 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	private String numberFormat = "";
 	private boolean printVisible = true;
 	private float lineSpacing = 1;
+	private boolean autoExpandHeight = false;
 	public RotatedLabel(int rot, int sx,int sy,int w, int h) {
 		super();
 		rotation=rot;
@@ -133,6 +135,7 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 		copy.fieldName = fieldName;
 		copy.valigmnet = valigmnet;
 		copy.lineSpacing = lineSpacing;
+		copy.autoExpandHeight = autoExpandHeight;
 		copy.shape = shape;
 		copy.borderU = borderU;
 		copy.borderD = borderD;
@@ -221,6 +224,33 @@ public class RotatedLabel extends JTextPane implements ComponentsInterface{
 	}
 	public float getLineSpacing() {
 		return lineSpacing;
+	}
+	public boolean getAutoExpandHeight() {
+		return autoExpandHeight;
+	}
+	public void setAutoExpandHeight(boolean autoExpandHeight) {
+		this.autoExpandHeight = autoExpandHeight;
+	}
+	/**
+	 * Height (in local, unrotated coordinates) needed to display the current
+	 * text at the current width. Never returns less than the current height.
+	 */
+	public int getRequiredTextHeight() {
+		int w = getWidth();
+		int h = getHeight();
+		if (w <= 0 || h <= 0) {
+			return h;
+		}
+		try {
+			// The view lays out (and reports its preferred height) against the
+			// current allocation, so give it a generous height while measuring
+			// and restore the real size afterwards.
+			setSize(w, Math.max(h, 100000));
+			int required = getPreferredSize().height;
+			return Math.max(h, required);
+		} finally {
+			setSize(w, h);
+		}
 	}
 	
 	@Override
