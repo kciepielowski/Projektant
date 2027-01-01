@@ -32,6 +32,12 @@ import projektant.types.DBField;
  * <li>{@code :COLUMN{pattern}} - format inferred from the column value type</li>
  * <li>{@code :COLUMN{date:pattern}} - force date/time formatting</li>
  * <li>{@code :COLUMN{number:pattern}} - force number formatting</li>
+ * <li>{@code :SUM(COLUMN)}, {@code :AVG(COLUMN)}, {@code :MAX(COLUMN)},
+ * {@code :MIN(COLUMN)}, {@code :COUNT(COLUMN)} and {@code :COUNT(*)} -
+ * aggregate values provided by {@link ReportRenderer} (group footers: the rows
+ * of the closing group, report footer: all rows of the report); when the
+ * renderer supplies no such field - e.g. on a detail band - the placeholder is
+ * left unchanged like an unknown column</li>
  * </ul>
  * Patterns use Java {@link DateTimeFormatter} / {@link DecimalFormat} syntax.
  * Invalid patterns and unparsable values fall back to the raw column value.
@@ -156,6 +162,19 @@ public final class FieldFormatter {
 					j++;
 				}
 				String name = text.substring(i + 1, j);
+				if (j < text.length() && text.charAt(j) == '(' && AggregateService.isFunction(name)) {
+					// Aggregate placeholder such as :SUM(KWOTA) or :COUNT(*); the whole
+					// function call becomes the field name the renderer supplies.
+					int close = text.indexOf(')', j + 1);
+					if (close < 0) {
+						// Unclosed function call: keep the text unchanged.
+						out.append(c);
+						i++;
+						continue;
+					}
+					name = name + "(" + text.substring(j + 1, close).trim() + ")";
+					j = close + 1;
+				}
 				boolean hasSpec = false;
 				int specEnd = -1;
 				if (j < text.length() && text.charAt(j) == '{') {
@@ -766,7 +785,8 @@ public final class FieldFormatter {
 		return null;
 	}
 
-	private static BigDecimal toBigDecimal(DBField field) {
+	/** Parses a field value as a decimal (native number or text), or null when it is not numeric. */
+	static BigDecimal toBigDecimal(DBField field) {
 		if (field == null) {
 			return null;
 		}

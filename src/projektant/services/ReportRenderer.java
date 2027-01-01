@@ -8,8 +8,11 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -49,6 +52,10 @@ public class ReportRenderer {
 	private int pageCount;
 	private int pageFooterSize;
 	private int footerSize;
+	/** Report-wide aggregates over every detail row, exposed on the report footer band. */
+	private final AggregateService.AggregateSet totals = new AggregateService.AggregateSet();
+	/** Row-number fields injected for the current row; removed before the next band query is prepared. */
+	private final List<DBField> injectedFields = new ArrayList<DBField>();
 	@SuppressWarnings("unused")
 	private boolean lastGotHeader;
 
@@ -105,6 +112,7 @@ public class ReportRenderer {
 			// on single-page reports (where (pageCount - 1) * onePageHeight == 0).
 			if (Globals.footerBand != null) {
 				YCorrection = (reqHeight - marginBottom - Globals.footerBand.getY() - footerSize);
+				appendTotals();
 				processBand(Globals.footerBand, 2);
 			}
 			if (page.getHeight() < reqHeight) {
@@ -495,6 +503,25 @@ public class ReportRenderer {
 	}
 
 	/**
+	 * Aggregates and row counters of one NORMAL band while its result set is
+	 * iterated. There is one accumulator set per group level (keyed by the
+	 * lowercased grouping column), so every group footer sees the sums of its
+	 * own group only; {@code GROUPROW} follows the row counts per level.
+	 */
+	private static class GroupingState {
+		/** Grouping columns of the owner, ordered by level. */
+		List<DBField> columns;
+		/** Aggregate statistics per group level, keyed by lowercased grouping column name. */
+		final Map<String, AggregateService.AggregateSet> aggregates = new HashMap<String, AggregateService.AggregateSet>();
+		/** Rows seen per group level (GROUPROW), keyed by lowercased grouping column name. */
+		final Map<String, Long> rowCounts = new HashMap<String, Long>();
+		/** Group footer band to its level index. */
+		final Map<Band, Integer> footerLevels = new HashMap<Band, Integer>();
+		/** Whether GROUPROW was injected for the captured row (false when a real column of that name wins). */
+		boolean groupRowInjected;
+	}
+
+	/**
 	 * Builds (but does not place) the band and, right below it, the whole chain
 	 * of child bands using the same DataService.FieldList (child bands never
 	 * run their own query). Returns the actual rendered height so callers can
@@ -663,6 +690,9 @@ public class ReportRenderer {
 			doc.appendChild(root);
 			int totalHeight = getChainHeight(b);
 			if (b.getSql() != null && !b.getSql().isEmpty()) {
+				// Row numbers injected for the previous band's rows must not bind
+				// through this band's :NAME parameters.
+				removeInjectedFields();
 				PreparedStatement stmt = prepareStatmentWithBindVariables(b.getSql());
 				if (stmt == null) {
 					return;
@@ -677,10 +707,13 @@ public class ReportRenderer {
 					int groupLevels = groupColumns.size();
 					List<List<Band>> headersByLevel = groupingActive ? groupBandsByLevel(b, BandType.GROUPH) : new ArrayList<List<Band>>();
 					List<List<Band>> footersByLevel = groupingActive ? groupBandsByLevel(b, BandType.GROUPF) : new ArrayList<List<Band>>();
+					GroupingState state = groupingActive ? buildGroupingState(groupColumns, footersByLevel) : null;
 					List<String> previousGroupValues = null;
 					List<DBField> previousRowFields = null;
+					long rowNumber = 0;
 					while (result.next()) {
 						saveVariableToFieldList(result, resultmd);
+						injectedFields.clear();
 						List<String> currentGroupValues = groupingActive ? getGroupValues(b) : null;
 						int changedLevel = -1;
 						if (nextResult && groupingActive) {
@@ -694,11 +727,17 @@ public class ReportRenderer {
 						if (changedLevel >= 0) {
 							// close groups from the innermost changed level outwards
 							List<Band> closingFooters = concatLevels(footersByLevel, groupLevels - 1, changedLevel, -1);
-							YCorrection += renderGroupBands(closingFooters, b, doc, root, YCorrection, lastHeight, previousRowFields);
+							YCorrection += renderGroupBands(closingFooters, b, doc, root, YCorrection, lastHeight, previousRowFields, state);
+							resetGroupLevels(state, changedLevel);
 						}
 						if (nextResult) {
 							YCorrection += lastHeight;
 						}
+						// The current row belongs to the (new) groups: advance the
+						// counters after the closing footers consumed the old values.
+						rowNumber++;
+						accumulateRow(state);
+						injectRowNumberFields(rowNumber, state);
 						int startLevel = !nextResult ? 0 : changedLevel;
 						List<Band> openingHeaders = (groupingActive && startLevel >= 0)
 								? concatLevels(headersByLevel, startLevel, groupLevels - 1, 1) : new ArrayList<Band>();
@@ -707,7 +746,7 @@ public class ReportRenderer {
 							handlePageBreak(b, special);
 						}
 						if (startLevel >= 0) {
-							YCorrection += renderGroupBands(openingHeaders, b, doc, root, YCorrection, 0, null);
+							YCorrection += renderGroupBands(openingHeaders, b, doc, root, YCorrection, 0, null, state);
 						}
 						RenderedBand rendered = drawBandWithChild(b, doc, root, YCorrection);
 						int shiftY = placementShift(b, special, rendered);
@@ -719,7 +758,7 @@ public class ReportRenderer {
 					}
 					if (nextResult && groupingActive) {
 						List<Band> closingFooters = concatLevels(footersByLevel, groupLevels - 1, 0, -1);
-						YCorrection += renderGroupBands(closingFooters, b, doc, root, YCorrection, lastHeight, previousRowFields);
+						YCorrection += renderGroupBands(closingFooters, b, doc, root, YCorrection, lastHeight, previousRowFields, state);
 					}
 				} finally {
 					stmt.close();
@@ -819,10 +858,17 @@ public class ReportRenderer {
 		return copy;
 	}
 
-	/** Renders the given group bands; footers use the last row of the ending group for substitutions. */
+	/**
+	 * Renders the given group bands; footers use the last row of the ending group
+	 * for substitutions. Each group footer additionally receives the aggregates
+	 * and the row count of the group level it closes (see
+	 * {@link #applyGroupFooterFields(Band, GroupingState)}). The saved list is a
+	 * shallow copy: restoring it must keep the original field instances, because
+	 * the renderer tracks the injected row-number fields by identity.
+	 */
 	private int renderGroupBands(List<Band> bands, Band owner, Document doc, Element root, int baseYCorrection,
-			int extraOffset, List<DBField> footerFields) {
-		List<DBField> saved = footerFields == null ? null : copyFields(DataService.FieldList);
+			int extraOffset, List<DBField> footerFields, GroupingState state) {
+		List<DBField> saved = footerFields == null ? null : new ArrayList<DBField>(DataService.FieldList);
 		try {
 			if (footerFields != null) {
 				DataService.FieldList.clear();
@@ -830,6 +876,9 @@ public class ReportRenderer {
 			}
 			int renderedHeight = 0;
 			for (Band groupBand : bands) {
+				if (groupBand.getBandTypeEnum() == BandType.GROUPF && state != null) {
+					applyGroupFooterFields(groupBand, state);
+				}
 				int groupYCorrection = baseYCorrection + owner.getY() + extraOffset + renderedHeight - groupBand.getY();
 				RenderedBand rendered = drawBandWithChild(groupBand, doc, root, groupYCorrection);
 				placeComponents(rendered.components, 0);
@@ -840,6 +889,164 @@ public class ReportRenderer {
 			if (saved != null) {
 				DataService.FieldList.clear();
 				DataService.FieldList.addAll(saved);
+			}
+		}
+	}
+
+	/**
+	 * Makes the group aggregates of one footer available for substitution:
+	 * GROUPROW becomes the number of rows of this group's level (instead of the
+	 * innermost-group value inherited from the last row) and the SUM/AVG/MAX/MIN/
+	 * COUNT fields of that level are appended, so :SUM(column) on a group footer
+	 * totals the rows of the group it closes. The whole list is discarded when
+	 * the caller restores the fields saved before the footer render.
+	 */
+	private void applyGroupFooterFields(Band groupBand, GroupingState state) {
+		Integer level = state.footerLevels.get(groupBand);
+		if (level == null || level.intValue() < 0 || level.intValue() >= state.columns.size()) {
+			return;
+		}
+		String key = columnKey(state.columns.get(level.intValue()).Name);
+		if (state.groupRowInjected) {
+			for (int i = DataService.FieldList.size() - 1; i >= 0; i--) {
+				DBField inherited = DataService.FieldList.get(i);
+				if (inherited != null && "GROUPROW".equalsIgnoreCase(inherited.Name)) {
+					DataService.FieldList.remove(i);
+				}
+			}
+			Long rows = state.rowCounts.get(key);
+			if (rows != null) {
+				DBField groupRow = new DBField();
+				groupRow.Name = "GROUPROW";
+				groupRow.Type = "java.lang.Long";
+				groupRow.Value = rows.toString();
+				groupRow.RawValue = rows;
+				DataService.FieldList.add(groupRow);
+			}
+		}
+		AggregateService.AggregateSet aggregate = state.aggregates.get(key);
+		if (aggregate != null) {
+			DataService.FieldList.addAll(aggregate.toFields());
+		}
+	}
+
+	/** Lowercased key under which a grouping column's accumulators are stored. */
+	private static String columnKey(String name) {
+		return name == null ? "" : name.toLowerCase(Locale.ROOT);
+	}
+
+	/** Builds the per-level accumulators of an owner band's grouping columns. */
+	private static GroupingState buildGroupingState(List<DBField> groupColumns, List<List<Band>> footersByLevel) {
+		GroupingState state = new GroupingState();
+		state.columns = groupColumns;
+		for (DBField column : groupColumns) {
+			String key = columnKey(column.Name);
+			state.aggregates.put(key, new AggregateService.AggregateSet());
+			state.rowCounts.put(key, Long.valueOf(0));
+		}
+		for (int level = 0; level < footersByLevel.size(); level++) {
+			for (Band footer : footersByLevel.get(level)) {
+				state.footerLevels.put(footer, Integer.valueOf(level));
+			}
+		}
+		return state;
+	}
+
+	/** Adds the current row to the report totals and to every group level. */
+	private void accumulateRow(GroupingState state) {
+		List<DBField> row = DataService.FieldList;
+		totals.update(row);
+		if (state == null) {
+			return;
+		}
+		for (DBField column : state.columns) {
+			String key = columnKey(column.Name);
+			AggregateService.AggregateSet aggregate = state.aggregates.get(key);
+			if (aggregate != null) {
+				aggregate.update(row);
+			}
+			Long rows = state.rowCounts.get(key);
+			state.rowCounts.put(key, Long.valueOf((rows == null ? 0 : rows.longValue()) + 1));
+		}
+	}
+
+	/** Drops the accumulators of the group levels that just closed. */
+	private static void resetGroupLevels(GroupingState state, int fromLevel) {
+		for (int level = state.columns.size() - 1; level >= fromLevel; level--) {
+			String key = columnKey(state.columns.get(level).Name);
+			AggregateService.AggregateSet aggregate = state.aggregates.get(key);
+			if (aggregate != null) {
+				aggregate.clear();
+			}
+			state.rowCounts.put(key, Long.valueOf(0));
+		}
+	}
+
+	/**
+	 * Injects the row-number placeholders for the current row into FieldList:
+	 * ROWNUM (aliases NR, LP) holds the row number of this band's query and
+	 * GROUPROW the number of the row within its group (the row number itself
+	 * when the band has no grouping). A real column or parameter of the same
+	 * name wins: injection is skipped and the existing value keeps resolving.
+	 */
+	private void injectRowNumberFields(long rowNumber, GroupingState state) {
+		injectRowNumberField("ROWNUM", rowNumber);
+		injectRowNumberField("NR", rowNumber);
+		injectRowNumberField("LP", rowNumber);
+		long groupRow = rowNumber;
+		if (state != null && !state.columns.isEmpty()) {
+			Long rows = state.rowCounts.get(columnKey(state.columns.get(state.columns.size() - 1).Name));
+			if (rows != null) {
+				groupRow = rows.longValue();
+			}
+		}
+		boolean injected = injectRowNumberField("GROUPROW", groupRow);
+		if (state != null) {
+			state.groupRowInjected = injected;
+		}
+	}
+
+	/** Adds one synthetic long field unless a column/parameter of that name already exists. */
+	private boolean injectRowNumberField(String name, long value) {
+		if (containsName(DataService.FieldList, name) || containsName(DataService.Parameters, name)) {
+			return false;
+		}
+		DBField field = new DBField();
+		field.Name = name;
+		field.Type = "java.lang.Long";
+		field.Value = Long.toString(value);
+		field.RawValue = Long.valueOf(value);
+		DataService.FieldList.add(field);
+		injectedFields.add(field);
+		return true;
+	}
+
+	private static boolean containsName(List<DBField> fields, String name) {
+		for (DBField field : fields) {
+			if (field != null && field.Name != null && field.Name.equalsIgnoreCase(name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Removes the fields injected for the previous row before a band query is prepared. */
+	private void removeInjectedFields() {
+		if (injectedFields.isEmpty()) {
+			return;
+		}
+		DataService.FieldList.removeAll(injectedFields);
+		injectedFields.clear();
+	}
+
+	/**
+	 * Appends the report-wide aggregates before the report footer is built, so
+	 * :SUM(column)/:COUNT(*) on the footer total every detail row of the report.
+	 */
+	private void appendTotals() {
+		for (DBField field : totals.toFields()) {
+			if (!containsName(DataService.FieldList, field.Name)) {
+				DataService.FieldList.add(field);
 			}
 		}
 	}

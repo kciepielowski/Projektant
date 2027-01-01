@@ -19,7 +19,8 @@ import projektant.types.SnapMeasurement;
 
 /**
  * Alignment of the current selection and snapping of dragged components.
- * Alignment works per band (components are grouped by {@link ComponentsInterface#getBand()}),
+ * Horizontal operations (X axis) treat the whole selection as one group; vertical operations
+ * (Y axis) work per band (components are grouped by {@link ComponentsInterface#getBand()}),
  * using the bounding box of each group as the reference. Snapping adjusts a drag
  * delta so that an edge/center of the dragged selection's bounding box lands on an
  * edge/center of another component, a band/page-margin edge, or the drawing grid.
@@ -110,12 +111,31 @@ public class AlignmentService {
 	}
 
 	/**
-	 * Aligns every selection group (per band) to the group's bounding box.
-	 * Groups with fewer than two components are left unchanged.
+	 * Returns the groups to operate on: for a horizontal (X-axis) operation the whole selection
+	 * forms a single group regardless of band membership, for a vertical (Y-axis) operation the
+	 * selection is grouped by band. Groups preserve selection order.
+	 */
+	private static List<List<ComponentsInterface>> groupsForOperation(boolean horizontal) {
+		if (horizontal) {
+			List<List<ComponentsInterface>> groups = new ArrayList<List<ComponentsInterface>>();
+			if (!Globals.selectionList.isEmpty()) {
+				groups.add(new ArrayList<ComponentsInterface>(Globals.selectionList));
+			}
+			return groups;
+		}
+		return new ArrayList<List<ComponentsInterface>>(groupSelectionByBand().values());
+	}
+
+	/**
+	 * Aligns the selection to its bounding box. Horizontal modes (LEFT, CENTER_H, RIGHT) treat
+	 * the whole selection as one group regardless of band; vertical modes (TOP, CENTER_V, BOTTOM)
+	 * align per band, because Y coordinates are band-relative. Groups with fewer than two
+	 * components are left unchanged.
 	 * The caller is responsible for undo handling (see {@link #runAlign(AlignMode)}).
 	 */
 	public static void alignSelection(AlignMode mode) {
-		for (List<ComponentsInterface> group : groupSelectionByBand().values()) {
+		boolean horizontal = mode == AlignMode.LEFT || mode == AlignMode.CENTER_H || mode == AlignMode.RIGHT;
+		for (List<ComponentsInterface> group : groupsForOperation(horizontal)) {
 			if (group.size() < 2) {
 				continue;
 			}
@@ -155,15 +175,16 @@ public class AlignmentService {
 	}
 
 	/**
-	 * Distributes every selection group (per band, at least three components) with equal gaps
-	 * along one axis: the span from the first component's leading edge to the last component's
-	 * trailing edge is kept, only the gaps become equal. Groups with fewer than three
-	 * components are left unchanged. The caller is responsible for undo handling
-	 * (see {@link #runDistribute(DistributeMode)}).
+	 * Distributes the selection with equal gaps along one axis: the span from the first
+	 * component's leading edge to the last component's trailing edge is kept, only the gaps
+	 * become equal. A horizontal distribution treats the whole selection as one group
+	 * regardless of band; a vertical distribution works per band, because Y coordinates are
+	 * band-relative. Groups with fewer than three components are left unchanged.
+	 * The caller is responsible for undo handling (see {@link #runDistribute(DistributeMode)}).
 	 */
 	public static void distributeSelection(DistributeMode mode) {
 		boolean horizontal = mode == DistributeMode.HORIZONTAL;
-		for (List<ComponentsInterface> group : groupSelectionByBand().values()) {
+		for (List<ComponentsInterface> group : groupsForOperation(horizontal)) {
 			if (group.size() < 3) {
 				continue;
 			}
