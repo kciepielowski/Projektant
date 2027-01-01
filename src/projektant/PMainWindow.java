@@ -442,6 +442,7 @@ public class PMainWindow extends JFrame {
 		createMenuBar();
 		installFormatHelpShortcut();
 		installCopyPasteShortcuts();
+		installDeleteShortcut();
 		setFocusable(true);
 		Globals.content.setFocusable(true);
 		Globals.content.isZoomed = true;
@@ -478,6 +479,19 @@ public class PMainWindow extends JFrame {
 			@Override
 			public void actionPerformed(ActionEvent e) {
 				Globals.pasteSelection();
+			}
+		});
+	}
+	private void installDeleteShortcut() {
+		InputMap inputMap = getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+		ActionMap actionMap = getRootPane().getActionMap();
+		inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "deleteComponents");
+		actionMap.put("deleteComponents", new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				Globals.deleteSelectedComponents();
 			}
 		});
 	}

@@ -1,16 +1,12 @@
 package projektant.listeners;
 
-import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
-import java.lang.reflect.InvocationTargetException;
 
 import projektant.Globals;
 import projektant.PMainWindow;
-import projektant.PropertiesPanel;
 import projektant.component.helpers.ComponentsInterface;
-import projektant.enums.Directions;
 import projektant.services.UndoService;
 
 public class KeyCheck implements KeyListener {
@@ -24,23 +20,7 @@ public class KeyCheck implements KeyListener {
 			Globals.mainWindow.toggleFullscreen();
 			break;
 		case KeyEvent.VK_DELETE:
-			UndoService.execute(() -> {
-				Globals.activeComponent = null;
-				Globals.lastBorderSet = Directions.NONE;
-				for (ComponentsInterface l : Globals.selectionList) {
-					Globals.content.remove((Component) l);
-					Globals.componentList.remove((ComponentsInterface) l);
-					l.getBand().componentsList.remove((ComponentsInterface) l);
-					l.disposeComponent();
-				}
-				Globals.selectionList.clear();
-				try {
-					PropertiesPanel.setPropertiesPanel();
-				} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
-					e1.printStackTrace();
-				}
-				Globals.mainWindow.repaint(200);
-			});
+			Globals.deleteSelectedComponents();
 			break;
 		case KeyEvent.VK_PAGE_UP:
 			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {

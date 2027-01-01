@@ -272,6 +272,32 @@ public class Globals {
 		selectionList.clear();
 		content.repaint();
 	}
+	public static void deleteSelectedComponents() {
+		if (selectionList.isEmpty()) {
+			return;
+		}
+		UndoService.execute(() -> {
+			activeComponent = null;
+			lastBorderSet = Directions.NONE;
+			for (ComponentsInterface l : new ArrayList<ComponentsInterface>(selectionList)) {
+				content.remove((Component) l);
+				componentList.remove(l);
+				if (l.getBand() != null) {
+					l.getBand().componentsList.remove(l);
+				}
+				l.disposeComponent();
+			}
+			selectionList.clear();
+			try {
+				PropertiesPanel.setPropertiesPanel();
+			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
+				e.printStackTrace();
+			}
+			if (mainWindow != null) {
+				mainWindow.repaint(200);
+			}
+		});
+	}
 	public static List<DBField> getSelectDescription(String sql) {
 		List<DBField> FieldList = new ArrayList<DBField>();
 		if (connection == null || sql == null || sql.trim().isEmpty()) {
