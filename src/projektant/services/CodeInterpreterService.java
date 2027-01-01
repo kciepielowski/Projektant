@@ -881,6 +881,10 @@ public class CodeInterpreterService {
 					return value;
 				}
 				if (isBuiltinFunction(t.value) && hasNext() && peekSymbol("(")) {
+					String fn = t.value.toLowerCase(Locale.ROOT);
+					if ("iif".equals(fn) || "if".equals(fn)) {
+						return parseIif();
+					}
 					return callBuiltin(t.value, parseArguments());
 				}
 				String variableName = variableKey(t.value);
@@ -911,20 +915,130 @@ public class CodeInterpreterService {
 			return args;
 		}
 
+		private Object parseIif() {
+			expect("(");
+			Object condition = parseExpression();
+			expect(",");
+			Object whenTrue = parseExpression();
+			expect(",");
+			Object whenFalse = parseExpression();
+			expect(")");
+			boolean cond = truthy(condition);
+			if (!execute) {
+				// In validate mode keep both branches evaluated (above) so errors are reported.
+				return cond ? whenTrue : whenFalse;
+			}
+			return cond ? whenTrue : whenFalse;
+		}
+
 		private boolean isBuiltinFunction(String name) {
-			return "contains".equalsIgnoreCase(name);
+			String n = name.toLowerCase(Locale.ROOT);
+			return "contains".equals(n) || "containsignorecase".equals(n)
+					|| "iif".equals(n) || "if".equals(n)
+					|| "coalesce".equals(n) || "nvl".equals(n)
+					|| "isempty".equals(n) || "isblank".equals(n) || "isnumber".equals(n)
+					|| "len".equals(n) || "length".equals(n)
+					|| "trim".equals(n) || "upper".equals(n) || "lower".equals(n)
+					|| "substring".equals(n) || "substr".equals(n)
+					|| "replace".equals(n) || "startswith".equals(n) || "endswith".equals(n)
+					|| "indexof".equals(n)
+					|| "round".equals(n) || "floor".equals(n) || "ceil".equals(n) || "ceiling".equals(n)
+					|| "abs".equals(n) || "min".equals(n) || "max".equals(n)
+					|| "tonumber".equals(n) || "toint".equals(n) || "tostring".equals(n)
+					|| "formatnumber".equals(n) || "formatdate".equals(n)
+					|| "now".equals(n) || "today".equals(n);
 		}
 
 		private Object callBuiltin(String name, List<Object> args) {
-			if ("contains".equalsIgnoreCase(name)) {
-				if (args.size() != 2) {
-					error("Contains expects 2 arguments (text, substring)");
-					return Boolean.FALSE;
-				}
+			String n = name.toLowerCase(Locale.ROOT);
+			switch (n) {
+			case "iif":
+			case "if":
+				if (!requireArgCount(name, args, 3)) return null;
+				return truthy(args.get(0)) ? args.get(1) : args.get(2);
+			case "contains":
+				if (!requireArgCount(name, args, 2)) return Boolean.FALSE;
 				return Boolean.valueOf(asText(args.get(0)).contains(asText(args.get(1))));
+			case "containsignorecase":
+				if (!requireArgCount(name, args, 2)) return Boolean.FALSE;
+				return Boolean.valueOf(asText(args.get(0)).toLowerCase(Locale.ROOT)
+						.contains(asText(args.get(1)).toLowerCase(Locale.ROOT)));
+			case "coalesce":
+				return coalesce(args);
+			case "nvl":
+				if (!requireArgCount(name, args, 2)) return null;
+				return isEmptyValue(args.get(0)) ? args.get(1) : args.get(0);
+			case "isempty":
+				if (!requireArgCount(name, args, 1)) return Boolean.FALSE;
+				return Boolean.valueOf(isEmptyValue(args.get(0)));
+			case "isblank":
+				if (!requireArgCount(name, args, 1)) return Boolean.FALSE;
+				return Boolean.valueOf(asText(args.get(0)).trim().isEmpty());
+			case "isnumber":
+				if (!requireArgCount(name, args, 1)) return Boolean.FALSE;
+				return Boolean.valueOf(toNumber(args.get(0)) != null);
+			case "len":
+			case "length":
+				if (!requireArgCount(name, args, 1)) return Double.valueOf(0);
+				return Double.valueOf(asText(args.get(0)).length());
+			case "trim":
+				if (!requireArgCount(name, args, 1)) return "";
+				return asText(args.get(0)).trim();
+			case "upper":
+				if (!requireArgCount(name, args, 1)) return "";
+				return asText(args.get(0)).toUpperCase(Locale.ROOT);
+			case "lower":
+				if (!requireArgCount(name, args, 1)) return "";
+				return asText(args.get(0)).toLowerCase(Locale.ROOT);
+			case "substring":
+			case "substr":
+				return substring(args);
+			case "replace":
+				if (!requireArgCount(name, args, 3)) return "";
+				return asText(args.get(0)).replace(asText(args.get(1)), asText(args.get(2)));
+			case "startswith":
+				if (!requireArgCount(name, args, 2)) return Boolean.FALSE;
+				return Boolean.valueOf(asText(args.get(0)).startsWith(asText(args.get(1))));
+			case "endswith":
+				if (!requireArgCount(name, args, 2)) return Boolean.FALSE;
+				return Boolean.valueOf(asText(args.get(0)).endsWith(asText(args.get(1))));
+			case "indexof":
+				if (!requireArgCount(name, args, 2)) return Double.valueOf(-1);
+				return Double.valueOf(asText(args.get(0)).indexOf(asText(args.get(1))));
+			case "round":
+				return roundNumber(args);
+			case "floor":
+				return unaryMath(name, args, Math::floor);
+			case "ceil":
+			case "ceiling":
+				return unaryMath(name, args, Math::ceil);
+			case "abs":
+				return unaryMath(name, args, Math::abs);
+			case "min":
+				return minMax(name, args, true);
+			case "max":
+				return minMax(name, args, false);
+			case "tonumber":
+				return toNumberFunc(args);
+			case "toint":
+				return toIntFunc(args);
+			case "tostring":
+				if (!requireArgCount(name, args, 1)) return "";
+				return asText(args.get(0));
+			case "formatnumber":
+				return formatNumber(args);
+			case "formatdate":
+				return formatDate(args);
+			case "now":
+				if (!requireArgCount(name, args, 0)) return "";
+				return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new java.util.Date());
+			case "today":
+				if (!requireArgCount(name, args, 0)) return "";
+				return new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new java.util.Date());
+			default:
+				error("Unknown function '" + name + "'");
+				return null;
 			}
-			error("Unknown function '" + name + "'");
-			return null;
 		}
 
 		private DataRef parseDataReference() {
@@ -1372,9 +1486,206 @@ public class CodeInterpreterService {
 		}
 	}
 
+	private static boolean requireArgCount(String name, List<Object> args, int expected) {
+		if (args.size() != expected) {
+			error(name + " expects " + expected + " argument" + (expected == 1 ? "" : "s") + ", got " + args.size());
+			return false;
+		}
+		return true;
+	}
+
+	private static boolean requireArgRange(String name, List<Object> args, int min, int max) {
+		if (args.size() < min || args.size() > max) {
+			error(name + " expects " + min + ".." + max + " arguments, got " + args.size());
+			return false;
+		}
+		return true;
+	}
+
+	private static boolean isEmptyValue(Object value) {
+		return value == null || asText(value).trim().isEmpty();
+	}
+
+	private static Object coalesce(List<Object> args) {
+		if (args.isEmpty()) {
+			error("Coalesce expects at least 1 argument");
+			return null;
+		}
+		for (Object arg : args) {
+			if (!isEmptyValue(arg)) {
+				return arg;
+			}
+		}
+		return args.get(args.size() - 1);
+	}
+
+	private static Object substring(List<Object> args) {
+		if (!requireArgRange("Substring", args, 2, 3)) {
+			return "";
+		}
+		String text = asText(args.get(0));
+		Double startNum = toNumber(args.get(1));
+		if (startNum == null) {
+			error("Substring expects numeric start index");
+			return "";
+		}
+		int start = Math.max(0, startNum.intValue());
+		if (start >= text.length()) {
+			return "";
+		}
+		int end = text.length();
+		if (args.size() == 3) {
+			Double lenNum = toNumber(args.get(2));
+			if (lenNum == null) {
+				error("Substring expects numeric length");
+				return "";
+			}
+			end = Math.min(text.length(), start + Math.max(0, lenNum.intValue()));
+		}
+		return text.substring(start, end);
+	}
+
+	private static Object roundNumber(List<Object> args) {
+		if (!requireArgRange("Round", args, 1, 2)) {
+			return null;
+		}
+		Double n = toNumber(args.get(0));
+		if (n == null) {
+			error("Round expects a numeric value");
+			return null;
+		}
+		int decimals = 0;
+		if (args.size() == 2) {
+			Double d = toNumber(args.get(1));
+			if (d == null) {
+				error("Round expects numeric decimals");
+				return null;
+			}
+			decimals = Math.max(0, d.intValue());
+		}
+		java.math.BigDecimal bd = java.math.BigDecimal.valueOf(n.doubleValue())
+				.setScale(decimals, java.math.RoundingMode.HALF_UP);
+		return Double.valueOf(bd.doubleValue());
+	}
+
+	private interface DoubleUnary {
+		double apply(double v);
+	}
+
+	private static Object unaryMath(String name, List<Object> args, DoubleUnary op) {
+		if (!requireArgCount(name, args, 1)) {
+			return null;
+		}
+		Double n = toNumber(args.get(0));
+		if (n == null) {
+			error(name + " expects a numeric value");
+			return null;
+		}
+		return Double.valueOf(op.apply(n.doubleValue()));
+	}
+
+	private static Object minMax(String name, List<Object> args, boolean min) {
+		if (args.isEmpty()) {
+			error(name + " expects at least 1 argument");
+			return null;
+		}
+		Double best = null;
+		for (Object arg : args) {
+			Double n = toNumber(arg);
+			if (n == null) {
+				error(name + " expects numeric arguments");
+				return null;
+			}
+			if (best == null || (min ? n.doubleValue() < best.doubleValue() : n.doubleValue() > best.doubleValue())) {
+				best = n;
+			}
+		}
+		return best;
+	}
+
+	private static Object toNumberFunc(List<Object> args) {
+		if (!requireArgRange("ToNumber", args, 1, 2)) {
+			return null;
+		}
+		Double n = toNumber(args.get(0));
+		if (n != null) {
+			return n;
+		}
+		if (args.size() == 2) {
+			return args.get(1);
+		}
+		error("ToNumber cannot convert '" + asText(args.get(0)) + "'");
+		return null;
+	}
+
+	private static Object toIntFunc(List<Object> args) {
+		if (!requireArgRange("ToInt", args, 1, 2)) {
+			return null;
+		}
+		Double n = toNumber(args.get(0));
+		if (n != null) {
+			return Double.valueOf((double) n.longValue());
+		}
+		if (args.size() == 2) {
+			Double def = toNumber(args.get(1));
+			return def == null ? args.get(1) : Double.valueOf((double) def.longValue());
+		}
+		error("ToInt cannot convert '" + asText(args.get(0)) + "'");
+		return null;
+	}
+
+	private static Object formatNumber(List<Object> args) {
+		if (!requireArgRange("FormatNumber", args, 1, 2)) {
+			return "";
+		}
+		Double n = toNumber(args.get(0));
+		if (n == null) {
+			error("FormatNumber expects a numeric value");
+			return asText(args.get(0));
+		}
+		String pattern = args.size() == 2 ? asText(args.get(1)) : "0.##";
+		try {
+			java.text.DecimalFormatSymbols symbols = java.text.DecimalFormatSymbols.getInstance(reportLocale());
+			java.text.DecimalFormat df = new java.text.DecimalFormat(pattern, symbols);
+			return df.format(n.doubleValue());
+		} catch (IllegalArgumentException e) {
+			error("FormatNumber invalid pattern '" + pattern + "'");
+			return String.valueOf(n.doubleValue());
+		}
+	}
+
+	private static Object formatDate(List<Object> args) {
+		if (!requireArgRange("FormatDate", args, 2, 3)) {
+			return "";
+		}
+		String value = asText(args.get(0));
+		String inputPattern = asText(args.get(1));
+		String outputPattern = args.size() == 3 ? asText(args.get(2)) : inputPattern;
+		try {
+			java.text.SimpleDateFormat in = new java.text.SimpleDateFormat(inputPattern, Locale.ROOT);
+			in.setLenient(false);
+			java.util.Date date = in.parse(value.trim());
+			java.text.SimpleDateFormat out = new java.text.SimpleDateFormat(outputPattern, reportLocale());
+			return out.format(date);
+		} catch (Exception e) {
+			error("FormatDate cannot parse '" + value + "' with '" + inputPattern + "'");
+			return value;
+		}
+	}
+
+	private static Locale reportLocale() {
+		if (Globals.lang != null && Globals.lang.getLanguage() != null && !Globals.lang.getLanguage().isEmpty()) {
+			return Globals.lang;
+		}
+		return Locale.ROOT;
+	}
+
 	private static String asText(Object value) {
 		if (value instanceof Color) {
 			return colorToString((Color) value);
+		}
+		if (value == null) {
+			return "";
 		}
 		return String.valueOf(value);
 	}

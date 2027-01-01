@@ -1,6 +1,7 @@
 package projektant.services;
 
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Properties;
@@ -32,7 +33,13 @@ public class AppProperties {
 		            		}
 		            	}
 		            });
+		} catch(FileNotFoundException e) {
+			properties.setProperty("UNIT", "px");
+			properties.setProperty("SNAP", "true");
+			properties.setProperty("MOVE_STEP", "1.0");
+			saveProperties();
 		} catch (IOException e) {
+		
 			 e.printStackTrace();
 		}
 	}
