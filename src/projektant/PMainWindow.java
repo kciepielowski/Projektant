@@ -317,6 +317,49 @@ public class PMainWindow extends JFrame {
 						    .setRegion("PL")
 						    .build());
 				}
+				Globals.pageSizeList = new String [] { "Niestandardowe", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
+						,"B0", "B1", "B2", "B3", "B4", "B5"
+						,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
+						,"DL", "Wizytówka 85x55", "Wizytówka 90x50"
+						,"List", "F4"};
+				break;
+			case "DE":
+				Globals.lang = new Locale.Builder()
+					    .setLanguage("de")
+					    .setRegion("DE")
+					    .build();
+				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+				Locale.setDefault(Locale.GERMAN);
+				if (!GraphicsEnvironment.isHeadless()) {
+					JFileChooser.setDefaultLocale(new Locale.Builder()
+						    .setLanguage("de")
+						    .setRegion("DE")
+						    .build());
+				}
+				Globals.pageSizeList = new String [] {"Benutzerdefiniert", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
+						,"B0", "B1", "B2", "B3", "B4", "B5"
+						,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
+						,"DL", "Visitenkarte 85x55", "Visitenkarte 90x50"
+						,"Letter", "F4"};
+				break;
+			case "FR":
+				Globals.lang = new Locale.Builder()
+					    .setLanguage("fr")
+					    .setRegion("FR")
+					    .build();
+				Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+				Locale.setDefault(Locale.FRENCH);
+				if (!GraphicsEnvironment.isHeadless()) {
+					JFileChooser.setDefaultLocale(new Locale.Builder()
+						    .setLanguage("fr")
+						    .setRegion("FR")
+						    .build());
+				}
+				Globals.pageSizeList = new String [] {"Personnalisé", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
+						,"B0", "B1", "B2", "B3", "B4", "B5"
+						,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
+						,"DL", "Carte de visite 85x55", "Carte de visite 90x50"
+						,"Letter", "F4"};
 				break;
 			case "EN":
 			default:
@@ -329,6 +372,11 @@ public class PMainWindow extends JFrame {
 				if (!GraphicsEnvironment.isHeadless()) {
 					JFileChooser.setDefaultLocale(Locale.ENGLISH);
 				}
+				Globals.pageSizeList = new String [] {"Custom", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
+						,"B0", "B1", "B2", "B3", "B4", "B5"
+						,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
+						,"DL", "Buisness Card 85x55", "Buisness Card 90x50"
+						,"Letter", "F4"};
 				break;
 			}
 		}
@@ -495,6 +543,7 @@ public class PMainWindow extends JFrame {
 			menuBar = new JMenuBar();
 		JMenu jMenu = new JMenu(Globals.trans.getString("FILE"));
 		JMenuItem menuItem = new JMenuItem(Globals.trans.getString("OPEN"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK));
 		menuItem.addActionListener((e) -> {
 			FilesService.OpenReport();
 		});
@@ -513,12 +562,14 @@ public class PMainWindow extends JFrame {
 		});
 		jMenu.add(menuItem);
 		menuItem = new JMenuItem(Globals.trans.getString("EXPORT_PDF"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_E, InputEvent.CTRL_DOWN_MASK));
 		menuItem.addActionListener(e -> {
 			FilesService.ExportReportToPdf();
 		});
 		jMenu.add(menuItem);
 		jMenu.add(new JMenuItem("--"));
 		menuItem = new JMenuItem(Globals.trans.getString("EXIT"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F4, InputEvent.ALT_DOWN_MASK));
 		menuItem.addActionListener(e -> {
 			System.exit(0);
 		});
@@ -579,11 +630,13 @@ public class PMainWindow extends JFrame {
 
 		jMenu = new JMenu(Globals.trans.getString("VIEW"));
 		menuItem = new JMenuItem(Globals.trans.getString("TOGGLE_FULLSCREEN"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0));
 		menuItem.addActionListener(e -> {
 			toggleFullscreen();
 		});
 		jMenu.add(menuItem);
 		menuItem = new JMenuItem(Globals.trans.getString("ZOOM_IN"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_PLUS, InputEvent.CTRL_DOWN_MASK));
 		menuItem.addActionListener(e -> {
 			Globals.zoomLevel += 0.15;
 			int w = (int)(Globals.page.getWidth()*Globals.zoomLevel);
@@ -593,6 +646,7 @@ public class PMainWindow extends JFrame {
 		});
 		jMenu.add(menuItem);
 		menuItem = new JMenuItem(Globals.trans.getString("ZOOM_OUT"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK));
 		menuItem.addActionListener(e -> {
 			Globals.zoomLevel -= 0.15;
 			if (Globals.zoomLevel <= 0.30)
@@ -604,6 +658,7 @@ public class PMainWindow extends JFrame {
 		});
 		jMenu.add(menuItem);
 		menuItem = new JMenuItem(Globals.trans.getString("PREVIEW"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0));
 		menuItem.addActionListener(e -> {
 			new PreviewWindow();
 		});
@@ -620,7 +675,7 @@ public class PMainWindow extends JFrame {
 			Globals.lang = new Locale.Builder()
 				    .setLanguage("en")
 				    .setRegion("EN")
-				    .build();;
+				    .build();
 			Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
 			AppProperties.properties.setProperty("LANG", "EN");
 			AppProperties.saveProperties();
@@ -659,6 +714,62 @@ public class PMainWindow extends JFrame {
 					,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
 					,"DL", "Wizytówka 85x55", "Wizytówka 90x50"
 					,"List", "F4"};
+			createMenuBar();
+			createUpperMenu();
+			try {
+				PropertiesPanel.setPropertiesPanel();
+			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+				e1.printStackTrace();
+			}
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem("Deutsch");
+		menuItem.addActionListener(e -> {
+			Globals.lang = new Locale.Builder()
+				    .setLanguage("de")
+				    .setRegion("DE")
+				    .build();
+			Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+			AppProperties.properties.setProperty("LANG", "DE");
+			AppProperties.saveProperties();
+			Locale.setDefault(Locale.GERMAN);
+			JFileChooser.setDefaultLocale(new Locale.Builder()
+				    .setLanguage("de")
+				    .setRegion("DE")
+				    .build());
+			Globals.pageSizeList = new String [] {"Benutzerdefiniert", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
+					,"B0", "B1", "B2", "B3", "B4", "B5"
+					,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
+					,"DL", "Visitenkarte 85x55", "Visitenkarte 90x50"
+					,"Letter", "F4"};
+			createMenuBar();
+			createUpperMenu();
+			try {
+				PropertiesPanel.setPropertiesPanel();
+			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+				e1.printStackTrace();
+			}
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem("Français");
+		menuItem.addActionListener(e -> {
+			Globals.lang = new Locale.Builder()
+				    .setLanguage("fr")
+				    .setRegion("FR")
+				    .build();
+			Globals.trans = ResourceBundle.getBundle("locale/text", Globals.lang);
+			AppProperties.properties.setProperty("LANG", "FR");
+			AppProperties.saveProperties();
+			Locale.setDefault(Locale.FRENCH);
+			JFileChooser.setDefaultLocale(new Locale.Builder()
+				    .setLanguage("fr")
+				    .setRegion("FR")
+				    .build());
+			Globals.pageSizeList = new String [] {"Personnalisé", "A0", "A1", "A2", "A3", "A4", "A5", "A6"
+					,"B0", "B1", "B2", "B3", "B4", "B5"
+					,"C0", "C1", "C2", "C3", "C4", "C5", "C6"
+					,"DL", "Carte de visite 85x55", "Carte de visite 90x50"
+					,"Letter", "F4"};
 			createMenuBar();
 			createUpperMenu();
 			try {

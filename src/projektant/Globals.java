@@ -386,9 +386,16 @@ public class Globals {
 		}
 		orderBands();
 	}
-	/** Decimal separator implied by the current UI language (Polish reports use ','). */
+	/** Decimal separator implied by the current UI language (Polish/German/French reports use ','). */
 	public static char getDefaultDecimalSeparator() {
-		return lang != null && "pl".equalsIgnoreCase(lang.getLanguage()) ? ',' : '.';
+		if (lang == null) {
+			return '.';
+		}
+		String language = lang.getLanguage();
+		if ("pl".equalsIgnoreCase(language) || "de".equalsIgnoreCase(language) || "fr".equalsIgnoreCase(language)) {
+			return ',';
+		}
+		return '.';
 	}
 	/** Report decimal separator; falls back to the UI language when not set or invalid. */
 	public static char getDecimalSeparator() {
