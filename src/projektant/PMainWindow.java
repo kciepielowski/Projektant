@@ -62,6 +62,7 @@ import projektant.services.UndoService;
 import projektant.windows.ComponentsListWindow;
 import projektant.windows.FormatHelpWindow;
 import projektant.windows.ReportSettingsWindow;
+import projektant.windows.TableGeneratorWindow;
 import projektant.windows.ParametersWindow;
 import projektant.windows.PreviewWindow;
 import projektant.windows.PropertiesEditorWindow;
@@ -629,6 +630,11 @@ public class PMainWindow extends JFrame {
 			alignMenu.add(distributeItem);
 		}
 		jMenu.add(alignMenu);
+		menuItem = new JMenuItem(Globals.trans.getString("TABLE_GENERATOR"));
+		menuItem.addActionListener(e -> {
+			new TableGeneratorWindow();
+		});
+		jMenu.add(menuItem);
 		menuBar.add(jMenu);
 		updateUndoRedoMenu();
 
