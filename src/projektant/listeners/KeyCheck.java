@@ -47,14 +47,14 @@ public class KeyCheck implements KeyListener {
 			}
 			break;
 		case KeyEvent.VK_UP:
-			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
+			if (hasOnlyModifiers(e, KeyEvent.CTRL_DOWN_MASK)) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
 						l.setY(l.getY() - Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
-			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
+			} else if (hasOnlyModifiers(e, KeyEvent.SHIFT_DOWN_MASK)) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
 						l.setHeight(Math.max(1, l.getHeight() - Globals.getResizeMoveStepPx()));
@@ -64,14 +64,14 @@ public class KeyCheck implements KeyListener {
 			}
 			break;
 		case KeyEvent.VK_DOWN:
-			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
+			if (hasOnlyModifiers(e, KeyEvent.CTRL_DOWN_MASK)) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
 						l.setY(l.getY() + Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
-			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
+			} else if (hasOnlyModifiers(e, KeyEvent.SHIFT_DOWN_MASK)) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
 						l.setHeight(l.getHeight() + Globals.getResizeMoveStepPx());
@@ -81,14 +81,14 @@ public class KeyCheck implements KeyListener {
 			}
 			break;
 		case KeyEvent.VK_LEFT:
-			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
+			if (hasOnlyModifiers(e, KeyEvent.CTRL_DOWN_MASK)) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
 						l.setX(l.getX() - Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
-			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
+			} else if (hasOnlyModifiers(e, KeyEvent.SHIFT_DOWN_MASK)) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
 						l.setWidth(Math.max(1, l.getWidth() - Globals.getResizeMoveStepPx()));
@@ -98,14 +98,14 @@ public class KeyCheck implements KeyListener {
 			}
 			break;
 		case KeyEvent.VK_RIGHT:
-			if ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0) {
+			if (hasOnlyModifiers(e, KeyEvent.CTRL_DOWN_MASK)) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
 						l.setX(l.getX() + Globals.getResizeMoveStepPx());
 					}
 					PMainWindow.scrollPanel.repaint();
 				});
-			} else if ((e.getModifiersEx() & KeyEvent.SHIFT_DOWN_MASK) != 0) {
+			} else if (hasOnlyModifiers(e, KeyEvent.SHIFT_DOWN_MASK)) {
 				UndoService.execute(() -> {
 					for (ComponentsInterface l : Globals.selectionList) {
 						l.setWidth(l.getWidth() + Globals.getResizeMoveStepPx());
@@ -117,6 +117,11 @@ public class KeyCheck implements KeyListener {
 		default:
 			break;
 		}
+	}
+	private static boolean hasOnlyModifiers(KeyEvent e, int modifiers) {
+		int relevant = KeyEvent.CTRL_DOWN_MASK | KeyEvent.SHIFT_DOWN_MASK
+				| KeyEvent.ALT_DOWN_MASK | KeyEvent.META_DOWN_MASK;
+		return (e.getModifiersEx() & relevant) == modifiers;
 	}
 	@Override
 	public void keyTyped(KeyEvent e) {}

@@ -29,21 +29,27 @@ public class ComponentsListWindow extends JDialog {
 		this.setTitle(Globals.trans.getString("COMPONENT_LIST"));
 		int componentsCount = Globals.componentList.size();
 		int bandsCount = Globals.bandList.size();
-		String[][] fields= new String[componentsCount+bandsCount][3];
-		String[] title= {Globals.trans.getString("FIELD"), Globals.trans.getString("TYPE"), Globals.trans.getString("BAND")};
+		String[][] fields= new String[componentsCount+bandsCount][4];
+		String[] title= {Globals.trans.getString("FIELD"), Globals.trans.getString("TYPE"), Globals.trans.getString("BAND"), Globals.trans.getString("TEXT")};
 		int pointer = 0;
 		for(ComponentsInterface c: Globals.componentList){
 			fields[pointer][0] = c.getName();
 			fields[pointer][1] = c.getClass().getSimpleName();
 			Band b = c.getBand();
 			if(b != null) {
-				fields[pointer][2] = b.getName();
+				fields[pointer][2] = b.getName()+'('+b.getBandType()+')';
 			}
-			pointer++;
+			if(c.gotText()) {
+			    fields[pointer++][3] = c.getText();
+			} else {
+				fields[pointer++][3] = "";
+			}
 		}
 		for(Band b: Globals.bandList){
 			fields[pointer][0] = b.getName();
-			fields[pointer++][1] = b.getClass().getSimpleName();
+			fields[pointer][1] = b.getClass().getSimpleName();
+			fields[pointer][2] = b.getBandType();
+			fields[pointer++][3] = b.getSql();
 		}
 		JTable j = new JTable(fields, title);
 		DefaultTableModel tableModel = new DefaultTableModel(fields, title) {

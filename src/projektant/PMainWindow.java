@@ -548,14 +548,7 @@ public class PMainWindow extends JFrame {
 	private void createMenuBar() {
 		if (menuBar != null) {
 			requestFocusInWindow();
-			menuBar.setEnabled(false);
-			try {
-				Thread.sleep(100);
-			} catch (InterruptedException e1) {
-				e1.printStackTrace();
-			}
 			menuBar.removeAll();
-			menuBar.setEnabled(false);
 		} else
 			menuBar = new JMenuBar();
 		JMenu jMenu = new JMenu(Globals.trans.getString("FILE"));
@@ -620,6 +613,7 @@ public class PMainWindow extends JFrame {
 			}
 			AlignmentService.AlignMode mode = alignModes[i];
 			JMenuItem alignItem = new JMenuItem(Globals.trans.getString(mode.getLabelKey()));
+			alignItem.setAccelerator(mode.getAccelerator());
 			alignItem.addActionListener(e -> AlignmentService.runAlign(mode));
 			alignMenu.add(alignItem);
 		}
@@ -631,6 +625,7 @@ public class PMainWindow extends JFrame {
 		}
 		jMenu.add(alignMenu);
 		menuItem = new JMenuItem(Globals.trans.getString("TABLE_GENERATOR"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, InputEvent.CTRL_DOWN_MASK));
 		menuItem.addActionListener(e -> {
 			new TableGeneratorWindow();
 		});
@@ -692,6 +687,7 @@ public class PMainWindow extends JFrame {
 		});
 		jMenu.add(menuItem);
 		menuItem = new JMenuItem(Globals.trans.getString("COMPONENT_LIST"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F8, 0));
 		menuItem.addActionListener(e -> {
 			new ComponentsListWindow();
 		});

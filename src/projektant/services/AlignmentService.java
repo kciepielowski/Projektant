@@ -1,5 +1,7 @@
 package projektant.services;
 
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
@@ -10,6 +12,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+
+import javax.swing.KeyStroke;
 
 import projektant.Band;
 import projektant.Globals;
@@ -33,21 +37,31 @@ public class AlignmentService {
 	private static final int MAX_MEASURED_GAP_PX = 200;
 
 	public enum AlignMode {
-		LEFT("ALIGN_TO_LEFT"),
-		CENTER_H("ALIGN_CENTER_H"),
-		RIGHT("ALIGN_TO_RIGHT"),
-		TOP("ALIGN_TO_TOP"),
-		CENTER_V("ALIGN_CENTER_V"),
-		BOTTOM("ALIGN_TO_BOTTOM");
+		LEFT("ALIGN_TO_LEFT", KeyStroke.getKeyStroke(KeyEvent.VK_LEFT,
+				InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
+		CENTER_H("ALIGN_CENTER_H", null),
+		RIGHT("ALIGN_TO_RIGHT", KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT,
+				InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
+		TOP("ALIGN_TO_TOP", KeyStroke.getKeyStroke(KeyEvent.VK_UP,
+				InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
+		CENTER_V("ALIGN_CENTER_V", null),
+		BOTTOM("ALIGN_TO_BOTTOM", KeyStroke.getKeyStroke(KeyEvent.VK_DOWN,
+				InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK));
 
 		private final String labelKey;
+		private final KeyStroke accelerator;
 
-		AlignMode(String labelKey) {
+		AlignMode(String labelKey, KeyStroke accelerator) {
 			this.labelKey = labelKey;
+			this.accelerator = accelerator;
 		}
 
 		public String getLabelKey() {
 			return labelKey;
+		}
+
+		public KeyStroke getAccelerator() {
+			return accelerator;
 		}
 	}
 

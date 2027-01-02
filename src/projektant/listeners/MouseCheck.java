@@ -145,6 +145,7 @@ public class MouseCheck extends MouseAdapter implements MouseWheelListener {
 				}
 				AlignmentService.AlignMode mode = alignModes[i];
 				JMenuItem alignItem = new JMenuItem(Globals.trans.getString(mode.getLabelKey()));
+				alignItem.setAccelerator(mode.getAccelerator());
 				alignItem.addActionListener(e -> AlignmentService.runAlign(mode));
 				alignMenu.add(alignItem);
 			}
