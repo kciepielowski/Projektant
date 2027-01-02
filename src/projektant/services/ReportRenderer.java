@@ -27,6 +27,7 @@ import org.w3c.dom.NodeList;
 import projektant.Band;
 import projektant.ExtPanel;
 import projektant.Globals;
+import projektant.component.ChartComponent;
 import projektant.component.RotatedLabel;
 import projektant.component.helpers.ComponentsInterface;
 import projektant.enums.BandType;
@@ -77,6 +78,7 @@ public class ReportRenderer {
 		page.setFocusable(false);
 
 		CodeInterpreterService.beginRender();
+		ChartDataService.beginRender();
 		try {
 			YCorrection = 0;
 			lastHeight = 0;
@@ -127,6 +129,7 @@ public class ReportRenderer {
 			content.setPreferredSize(content.getSize());
 			content.repaint(2000);
 		} finally {
+			ChartDataService.endRender();
 			CodeInterpreterService.endRender();
 		}
 	}
@@ -281,7 +284,7 @@ public class ReportRenderer {
 	 * bind variables while the remaining SQL text goes straight into the query.
 	 * FieldList values and plain scalar parameters stay bound as one value.
 	 */
-	private String setBindVariables(String sql, List<BindValue> bindVariables) {
+	static String setBindVariables(String sql, List<BindValue> bindVariables) {
 		bindVariables.clear();
 		StringBuilder newSql = new StringBuilder();
 		int i = 0;
@@ -306,7 +309,7 @@ public class ReportRenderer {
 		return newSql.toString();
 	}
 
-	private void appendParameter(String name, StringBuilder newSql, List<BindValue> bindVariables) {
+	private static void appendParameter(String name, StringBuilder newSql, List<BindValue> bindVariables) {
 		DBField field = findByName(DataService.FieldList, name);
 		boolean fromParameters = false;
 		if (field == null) {
@@ -424,7 +427,7 @@ public class ReportRenderer {
 		}
 	}
 
-	private PreparedStatement prepareStatmentWithBindVariables(String sqlTemplate) {
+	static PreparedStatement prepareStatmentWithBindVariables(String sqlTemplate) {
 		Globals.ConnectToDB();
 		List<BindValue> bindVariables = new ArrayList<BindValue>();
 		String sql = setBindVariables(sqlTemplate, bindVariables);
@@ -615,6 +618,16 @@ public class ReportRenderer {
 					text = FieldFormatter.applyPlaceholders(text, replacements,
 							componentPointer.getDateFormat(), componentPointer.getNumberFormat(), renderTime);
 					componentPointer.setText(text);
+				}
+				if (componentPointer instanceof ChartComponent chart) {
+					String chartTitle = chart.getTitle();
+					if (chartTitle != null && chartTitle.indexOf(':') >= 0) {
+						List<DBField> replacements = new ArrayList<DBField>(DataService.FieldList);
+						replacements.addAll(DataService.Parameters);
+						chart.setTitle(FieldFormatter.applyPlaceholders(chartTitle, replacements,
+								"", chart.getNumberFormat(), renderTime));
+					}
+					chart.loadData();
 				}
 				if (componentPointer instanceof RotatedLabel label && label.getAutoExpandHeight()) {
 					int designHeight = Integer.parseInt(height);

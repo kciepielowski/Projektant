@@ -179,13 +179,7 @@ public class FilesService {
 		}
 	}
 
-	public static void OpenReport(File file) {
-		if (file == null) {
-			return;
-		}
-		// OpenReport(File) receives the exact path to open; extension completion is
-		// only applied to paths chosen in the file dialog.
-		File reportFile = file.isAbsolute() ? file : file.getAbsoluteFile();
+	private static void clearReport() {
 		projektant.PropertiesPanel.commitPendingEdit();
 		UndoService.reset();
 		Globals.activeComponent = null;
@@ -211,6 +205,28 @@ public class FilesService {
 		}
 		Globals.selectionList.clear();
 		PMainWindow.refreshPropertiesPanel();
+	}
+
+	public static void NewReport() {
+		clearReport();
+		setCurrentReportFile(null);
+		PMainWindow.addBand(100, projektant.enums.BandType.HEADER.name());
+		PMainWindow.addBand(100, projektant.enums.BandType.PAGEH.name());
+		PMainWindow.addBand(100, projektant.enums.BandType.NORMAL.name());
+		PMainWindow.addBand(100, projektant.enums.BandType.PAGEF.name());
+		PMainWindow.addBand(100, projektant.enums.BandType.FOOTER.name());
+		Globals.setPages(true);
+		Globals.content.repaint();
+	}
+
+	public static void OpenReport(File file) {
+		if (file == null) {
+			return;
+		}
+		// OpenReport(File) receives the exact path to open; extension completion is
+		// only applied to paths chosen in the file dialog.
+		File reportFile = file.isAbsolute() ? file : file.getAbsoluteFile();
+		clearReport();
 		boolean reportLoaded = false;
 		try (ZipFile zipFile = new ZipFile(reportFile)) {
 			ZipEntry zipEntry = zipFile.getEntry("bands.xml");

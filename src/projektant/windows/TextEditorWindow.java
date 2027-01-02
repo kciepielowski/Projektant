@@ -20,9 +20,12 @@ import javax.swing.KeyStroke;
 import javax.swing.Popup;
 import javax.swing.PopupFactory;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 import projektant.Globals;
+import projektant.PMainWindow;
+import projektant.component.ChartComponent;
 import projektant.listeners.CodeEditorKeyCheck;
 import projektant.services.CodeInterpreterService;
 import projektant.services.ColumnSuggestionService;
@@ -30,7 +33,7 @@ import projektant.services.UndoService;
 
 public class TextEditorWindow extends JDialog {
 	private static final long serialVersionUID = 1L;
-	public enum EditorWindowType{BAND_SQL, COMPONENT_TEXT, BAND_CODE}
+	public enum EditorWindowType{BAND_SQL, COMPONENT_TEXT, BAND_CODE, CHART_SQL}
 	public static JTextPane field = new JTextPane();
 	public TextEditorWindow(EditorWindowType windowType) {
 		super(Globals.mainWindow);
@@ -118,6 +121,18 @@ public class TextEditorWindow extends JDialog {
 			field.setText(Globals.activeBand.getSql());
 			btn.addActionListener(_ -> {
 				UndoService.execute(() -> Globals.activeBand.setSql(field.getText()));
+				this.dispose();
+			});
+			break;
+		case CHART_SQL:
+			this.setTitle(Globals.trans.getString("SQL_EDITOR"));
+			final ChartComponent chart = Globals.activeComponent instanceof ChartComponent c ? c : null;
+			field.setText(chart != null ? chart.getSql() : "");
+			btn.addActionListener(_ -> {
+				if (chart != null) {
+					UndoService.execute(() -> chart.setSql(field.getText()));
+					SwingUtilities.invokeLater(PMainWindow::refreshPropertiesPanel);
+				}
 				this.dispose();
 			});
 			break;

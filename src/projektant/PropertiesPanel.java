@@ -16,8 +16,10 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -32,6 +34,7 @@ import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
+import projektant.component.ChartComponent;
 import projektant.component.helpers.ComponentsInterface;
 import projektant.component.helpers.ZIndexComparator;
 import projektant.enums.BandType;
@@ -44,6 +47,8 @@ import projektant.types.ComponentBorder;
 import projektant.types.ComponentFunction;
 import projektant.windows.SqlFieldDescriptionWindow;
 import projektant.windows.SqlSelectResultWindow;
+import projektant.windows.TextEditorWindow;
+import projektant.windows.TextEditorWindow.EditorWindowType;
 
 public class PropertiesPanel {
 	private static JButton btnBorderUp, btnBorderDown, btnBorderLeft, btnBorderRight;
@@ -452,6 +457,130 @@ public class PropertiesPanel {
 				}
 			});
 		}
+	}
+
+	/** SQL field of a chart component plus editor / result-fields / test-select buttons (mirrors the band SQL controls). */
+	static JTextPane addChartSqlControls(ChartComponent chart, Method fieldMethod) {
+		JTextPane sql = new JTextPane();
+		addControlPanelTextField(Globals.trans.getString("SQL_QUERY"), 280, Globals.TEXT_FIELD_HEIGHT, sql, 280,
+				Globals.TEXT_FIELD_HEIGHT * 3, chart.getSql(), fieldMethod, false, false, false);
+		JButton editBtn = new JButton();
+		editBtn.setSize(120, Globals.TEXT_FIELD_HEIGHT);
+		editBtn.setPreferredSize(editBtn.getSize());
+		editBtn.setText(Globals.trans.getString("SQL_EDITOR"));
+		editBtn.addActionListener(_ -> {
+			commitPendingEdit();
+			new TextEditorWindow(EditorWindowType.CHART_SQL);
+		});
+		PMainWindow.propertiesPanel.add(editBtn);
+		JButton fieldBtn = new JButton();
+		fieldBtn.setSize(120, Globals.TEXT_FIELD_HEIGHT);
+		fieldBtn.setPreferredSize(fieldBtn.getSize());
+		fieldBtn.setText(Globals.trans.getString("RESULT_FIELDS"));
+		fieldBtn.addActionListener(_ -> {
+			Globals.ConnectToDB();
+			new SqlFieldDescriptionWindow(sql.getText());
+		});
+		PMainWindow.propertiesPanel.add(fieldBtn);
+		JButton testBtn = new JButton();
+		testBtn.setSize(220, Globals.TEXT_FIELD_HEIGHT);
+		testBtn.setPreferredSize(testBtn.getSize());
+		testBtn.setText(Globals.trans.getString("TEST_SELECT"));
+		testBtn.addActionListener(_ -> {
+			Globals.ConnectToDB();
+			new SqlSelectResultWindow(sql.getText());
+		});
+		PMainWindow.propertiesPanel.add(testBtn);
+		return sql;
+	}
+
+	/**
+	 * Editable combo with the column names offered by the chart's own SQL
+	 * ({@link Globals#getSelectDescription}). An empty entry keeps the default
+	 * column (1st for the category, 2nd for the value); free text stays possible
+	 * for columns not covered by the current query. Items are rebuilt when the
+	 * combo gains focus, so a SQL typed into the panel field is picked up.
+	 */
+	static void addChartColumnCombo(ChartComponent chart, ComponentFunction cf, JTextPane sqlField, Method fieldMethod) {
+		JLabel lab = new JLabel(Globals.trans.getString(cf.FieldCaption));
+		lab.setSize(120, cf.LabelHeight);
+		lab.setPreferredSize(lab.getSize());
+		PMainWindow.propertiesPanel.add(lab);
+		JComboBox<String> combo = new JComboBox<String>();
+		combo.setEditable(true);
+		combo.setSize(160, cf.FieldHeight);
+		combo.setPreferredSize(combo.getSize());
+		boolean category = "CategoryColumn".equals(cf.name);
+		Runnable rebuild = () -> {
+			String current = category ? chart.getCategoryColumn() : chart.getValueColumn();
+			Object editorValue = combo.getEditor() != null ? combo.getEditor().getItem() : null;
+			if (combo.getItemCount() > 0 && editorValue != null && !String.valueOf(editorValue).equals(current)) {
+				current = String.valueOf(editorValue);
+			}
+			String sqlText = sqlField != null ? sqlField.getText() : chart.getSql();
+			Set<String> items = new LinkedHashSet<String>();
+			items.add("");
+			if (sqlText != null && !sqlText.trim().isEmpty()) {
+				Globals.ConnectToDB();
+				for (projektant.types.DBField dbf : Globals.getSelectDescription(sqlText)) {
+					if (dbf.Name != null && !dbf.Name.isEmpty()) {
+						items.add(dbf.Name);
+					}
+				}
+			}
+			if (current != null && !current.isEmpty()) {
+				boolean present = false;
+				for (String item : items) {
+					if (item.equalsIgnoreCase(current)) {
+						present = true;
+						break;
+					}
+				}
+				if (!present) {
+					items.add(current);
+				}
+			}
+			combo.removeAllItems();
+			for (String item : items) {
+				combo.addItem(item);
+			}
+			combo.setSelectedItem(current == null ? "" : current);
+		};
+		rebuild.run();
+		FocusListener rebuildOnFocus = new FocusListener() {
+			@Override
+			public void focusGained(FocusEvent e) {
+				rebuild.run();
+			}
+
+			@Override
+			public void focusLost(FocusEvent e) {
+			}
+		};
+		combo.addFocusListener(rebuildOnFocus);
+		// an editable combo box gives focus to its editor component, not to the combo itself
+		if (combo.getEditor() != null && combo.getEditor().getEditorComponent() != null) {
+			combo.getEditor().getEditorComponent().addFocusListener(rebuildOnFocus);
+		}
+		combo.addActionListener(_ -> {
+			Object selected = combo.getSelectedItem();
+			String val = selected == null ? "" : selected.toString();
+			String current = category ? chart.getCategoryColumn() : chart.getValueColumn();
+			if (val.equals(current)) {
+				return;
+			}
+			UndoService.execute(() -> {
+				for (ComponentsInterface l : Globals.selectionList) {
+					try {
+						fieldMethod.invoke(l, val);
+					} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e1) {
+						e1.printStackTrace();
+					}
+				}
+				Globals.content.repaint();
+			});
+		});
+		PMainWindow.propertiesPanel.add(combo);
 	}
 
 	static void addControlPanelFileChooser(final String text, final int labLength, final int labHeigth,
@@ -1106,6 +1235,7 @@ public class PropertiesPanel {
 			}
 			if (Globals.selectionList.size() == 1)
 				addControlPanelZField(new JTextPane());
+			JTextPane chartSqlField = null;
 			for (ComponentFunction cf : componentFunctions) {
 				parameterTypes[0] = cf.parameterType;
 				String sVal = null;
@@ -1137,6 +1267,16 @@ public class PropertiesPanel {
 					}
 				} catch (NoSuchMethodException | SecurityException e) {
 					e.printStackTrace();
+				}
+				if (Globals.activeComponent instanceof ChartComponent chart) {
+					if ("Sql".equals(cf.name)) {
+						chartSqlField = addChartSqlControls(chart, method);
+						continue;
+					}
+					if ("CategoryColumn".equals(cf.name) || "ValueColumn".equals(cf.name)) {
+						addChartColumnCombo(chart, cf, chartSqlField, method);
+						continue;
+					}
 				}
 				switch (cf.fieldType) {
 				case TEXT:

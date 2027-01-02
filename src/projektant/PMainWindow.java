@@ -42,6 +42,7 @@ import javax.swing.ScrollPaneConstants;
 import javax.swing.ScrollPaneLayout;
 
 import projektant.component.Barcode;
+import projektant.component.ChartComponent;
 import projektant.component.GraphicComponent;
 import projektant.component.LineComponent;
 import projektant.component.RotatedLabel;
@@ -540,6 +541,7 @@ public class PMainWindow extends JFrame {
 		addMenuButton("/line.png", "Line", MouseMode.COMPONENT, LineComponent.class);
 		addMenuButton("/barcode.png", "Barcode", MouseMode.COMPONENT, Barcode.class);
 		addMenuButton("/graphics.png", "Graphics", MouseMode.COMPONENT, GraphicComponent.class);
+		addMenuButton("/chart.png", "Chart", MouseMode.COMPONENT, ChartComponent.class);
 	}
 	@SuppressWarnings("unused")
 	private void createMenuBar() {
@@ -556,7 +558,13 @@ public class PMainWindow extends JFrame {
 		} else
 			menuBar = new JMenuBar();
 		JMenu jMenu = new JMenu(Globals.trans.getString("FILE"));
-		JMenuItem menuItem = new JMenuItem(Globals.trans.getString("OPEN"));
+		JMenuItem menuItem = new JMenuItem(Globals.trans.getString("NEW"));
+		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, InputEvent.CTRL_DOWN_MASK));
+		menuItem.addActionListener((e) -> {
+			FilesService.NewReport();
+		});
+		jMenu.add(menuItem);
+		menuItem = new JMenuItem(Globals.trans.getString("OPEN"));
 		menuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK));
 		menuItem.addActionListener((e) -> {
 			FilesService.OpenReport();
@@ -1001,6 +1009,7 @@ public class PMainWindow extends JFrame {
 		createPropertiesPanel();
 		createScrollPanel();
 		createPage();
+		FilesService.NewReport();
 		Globals.activeComponent = null;
 		MouseCheck.mouseMode = MouseMode.MOVE;
 		setVisible(true);
