@@ -144,7 +144,21 @@ public class Globals {
 	public static Directions lastBorderSet = Directions.NONE;
 	public static PasswordEncryption passwordEncryption = new PasswordEncryption("GlobalPassword123");
 	public static Connection connection;
+	private static String lastFailedJdbcUrl;
 	public static DataService data = new DataService();
+
+	/** Drops the current DB connection so the next operation uses updated settings. */
+	public static void resetDbConnection() {
+		if (connection != null) {
+			try {
+				connection.close();
+			} catch (SQLException ignored) {
+			}
+			connection = null;
+		}
+		lastFailedJdbcUrl = null;
+	}
+
 	public static void ConnectToDB() {
 		if(connection == null)
 		{
@@ -177,7 +191,19 @@ public class Globals {
 			Class c = null;
 			URLClassLoader urlClassLoader = new URLClassLoader(urls.toArray(new URL[urls.size()]));
 			String oracleJdbcUrl = AppProperties.properties.getProperty("JDBC.URL");
+			if (oracleJdbcUrl == null || oracleJdbcUrl.trim().isEmpty()) {
+				System.err.println("No JDBC URL configured");
+				return;
+			}
+			oracleJdbcUrl = oracleJdbcUrl.trim();
+			String username = AppProperties.properties.getProperty("USERNAME");
+			String attemptKey = oracleJdbcUrl + "\n" + (username == null ? "" : username);
+			if (attemptKey.equals(lastFailedJdbcUrl)) {
+				return;
+			}
 			try {
+				// Prevent UI freeze when the DB host is unreachable.
+				java.sql.DriverManager.setLoginTimeout(10);
 				if(oracleJdbcUrl.startsWith("jdbc:sqlite")){
 					c =	Class.forName("org.sqlite.JDBC", true, urlClassLoader);
 					isLogin = false;
@@ -203,8 +229,11 @@ public class Globals {
 				System.err.println("No JDBC Driver");
 				e.printStackTrace();
 			}
+			if (c == null) {
+				lastFailedJdbcUrl = attemptKey;
+				return;
+			}
 			if(isLogin) {
-				String username = AppProperties.properties.getProperty("USERNAME");
 				String prop = AppProperties.properties.getProperty("PASSWORD");
 				if(prop != null && !"".equals(prop)){
 					try {
@@ -214,6 +243,7 @@ public class Globals {
 						Properties properties = new Properties();
 						properties.setProperty("user", username);
 						properties.setProperty("password", password);
+						applyConnectionTimeouts(properties, oracleJdbcUrl);
 						connection = driver.connect(oracleJdbcUrl, properties);
 					} catch (GeneralSecurityException | IOException e1) {
 						e1.printStackTrace();
@@ -229,6 +259,7 @@ public class Globals {
 					@SuppressWarnings("unchecked")
 					Driver driver = (Driver) c.getDeclaredConstructor().newInstance();
 					Properties properties = new Properties();
+					applyConnectionTimeouts(properties, oracleJdbcUrl);
 					connection = driver.connect(oracleJdbcUrl, properties);
 				} catch (SQLException e) {
 					System.err.format("SQL State: %s\n%s", e.getSQLState(), e.getMessage());
@@ -237,6 +268,32 @@ public class Globals {
 					e.printStackTrace();
 				}
 			}
+			if (connection == null) {
+				lastFailedJdbcUrl = attemptKey;
+			} else {
+				lastFailedJdbcUrl = null;
+			}
+		}
+	}
+
+	/**
+	 * Sets driver-specific connect timeouts so a wrong/unreachable JDBC URL fails fast
+	 * instead of blocking the UI indefinitely.
+	 */
+	private static void applyConnectionTimeouts(Properties properties, String jdbcUrl) {
+		if (jdbcUrl.startsWith("jdbc:postgresql")) {
+			// PostgreSQL uses seconds.
+			properties.setProperty("loginTimeout", "10");
+			properties.setProperty("connectTimeout", "10");
+		} else if (jdbcUrl.startsWith("jdbc:mysql")) {
+			// MySQL Connector/J uses milliseconds.
+			properties.setProperty("connectTimeout", "10000");
+		} else if (jdbcUrl.startsWith("jdbc:sqlserver")) {
+			// SQL Server uses seconds.
+			properties.setProperty("loginTimeout", "10");
+		} else if (jdbcUrl.startsWith("jdbc:oracle")) {
+			// Oracle thin driver uses milliseconds.
+			properties.setProperty("oracle.net.CONNECT_TIMEOUT", "10000");
 		}
 	}
 	public static void copySelection() {
@@ -350,6 +407,9 @@ public class Globals {
 	}
 	public static ArrayList<Object> getSelectTestResult(String sql) {
 		ArrayList<Object> arrays = new ArrayList<Object>(2);
+		if (connection == null || sql == null || sql.trim().isEmpty()) {
+			return null;
+		}
 		try {
 			Statement stat = connection.createStatement();
 			ResultSet result = stat.executeQuery(sql);

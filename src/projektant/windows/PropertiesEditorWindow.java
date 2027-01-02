@@ -54,6 +54,7 @@ public class PropertiesEditorWindow extends JDialog {
 				e1.printStackTrace();
 			}
 			AppProperties.saveProperties();
+			Globals.resetDbConnection();
 			this.dispose();
 		});
 		btn = new JButton();
